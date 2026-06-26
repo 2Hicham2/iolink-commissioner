@@ -9,7 +9,7 @@ _COLS = [f.name for f in fields(Master)]
 
 class Inventory:
     def __init__(self, path: str):
-        self._conn = sqlite3.connect(path)
+        self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         cols = ", ".join(
             f'"{c}" TEXT' if c not in ("port_count", "online") else f'"{c}" INTEGER'
