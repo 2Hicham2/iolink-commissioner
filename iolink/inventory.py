@@ -2,9 +2,10 @@ import sqlite3
 from dataclasses import asdict, fields
 from typing import List
 
-from iolink.models import Master
+from iolink.models import Master, Port
 
 _COLS = [f.name for f in fields(Master)]
+_PORT_COLS = [f.name for f in fields(Port)]
 
 
 class Inventory:
@@ -17,6 +18,15 @@ class Inventory:
         )
         self._conn.execute(
             f'CREATE TABLE IF NOT EXISTS masters ({cols}, PRIMARY KEY ("mac"))'
+        )
+        self._conn.commit()
+        pcols = ", ".join(
+            f'"{c}" INTEGER' if c in ("port", "name_written", "unit_written")
+            else f'"{c}" TEXT' for c in _PORT_COLS
+        )
+        self._conn.execute(
+            f'CREATE TABLE IF NOT EXISTS ports ({pcols}, '
+            f'PRIMARY KEY ("master_mac", "port"))'
         )
         self._conn.commit()
 
@@ -46,6 +56,35 @@ class Inventory:
             'SELECT "ip" FROM masters WHERE "mac" != ? AND "ip" != ""', (exclude_mac,)
         ).fetchall()
         return [r["ip"] for r in rows]
+
+    def upsert_port(self, p: Port) -> None:
+        d = asdict(p)
+        d["name_written"] = 1 if p.name_written else 0
+        d["unit_written"] = 1 if p.unit_written else 0
+        placeholders = ", ".join("?" for _ in _PORT_COLS)
+        cols = ", ".join(f'"{c}"' for c in _PORT_COLS)
+        updates = ", ".join(f'"{c}"=excluded."{c}"' for c in _PORT_COLS
+                            if c not in ("master_mac", "port"))
+        self._conn.execute(
+            f'INSERT INTO ports ({cols}) VALUES ({placeholders}) '
+            f'ON CONFLICT("master_mac", "port") DO UPDATE SET {updates}',
+            [d[c] for c in _PORT_COLS],
+        )
+        self._conn.commit()
+
+    def list_ports(self, master_mac: str) -> list[Port]:
+        rows = self._conn.execute(
+            'SELECT * FROM ports WHERE "master_mac"=? ORDER BY "port"',
+            (master_mac,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = {c: r[c] for c in _PORT_COLS}
+            d["port"] = int(d["port"])
+            d["name_written"] = bool(d["name_written"])
+            d["unit_written"] = bool(d["unit_written"])
+            out.append(Port(**d))
+        return out
 
     @staticmethod
     def _row_to_master(r: sqlite3.Row) -> Master:
