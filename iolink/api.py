@@ -22,6 +22,11 @@ class PortRequest(BaseModel):
     unit: str = ""
 
 
+class LocationRequest(BaseModel):
+    line: str = ""
+    machine: str = ""
+
+
 def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver) -> FastAPI:
     app = FastAPI(title="IO-Link commissioner")
     inv = Inventory(db_path)
@@ -70,5 +75,16 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver)
         except PortError as e:
             code = 404 if e.status == "not_found" else 409
             raise HTTPException(status_code=code, detail=e.status)
+
+    @app.post("/api/masters/{mac}/location")
+    def set_location(mac: str, body: LocationRequest):
+        m = inv.set_location(mac, body.line, body.machine)
+        if m is None:
+            raise HTTPException(status_code=404, detail="not_found")
+        return {"ok": True}
+
+    @app.get("/api/locations")
+    def locations():
+        return inv.distinct_locations()
 
     return app
