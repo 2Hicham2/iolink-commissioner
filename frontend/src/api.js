@@ -15,4 +15,6 @@ export const api = {
   blink: (mac) => post(`/api/masters/${encodeURIComponent(mac)}/blink`),
   ports: (mac) => j(`/api/masters/${encodeURIComponent(mac)}/ports`),
   setPort: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}`, body),
+  setLocation: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/location`, body),
+  locations: () => j("/api/locations"),
 };
