@@ -177,3 +177,22 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 760px) {
   .port-config-col { border-left: none; padding-left: 0; border-top: 0.5px solid var(--line); padding-top: 16px; }
 }
+
+/* form controls polish — consistent look across panel, modals, topbar */
+.field input, .field select,
+.modal input[type="text"], .modal select,
+.topbar select {
+  height: 40px; padding: 0 12px; font-size: 14px;
+  border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--card); color: var(--text);
+  transition: border-color .15s, box-shadow .15s;
+}
+.field input::placeholder, .modal input::placeholder { color: var(--hint); }
+.field input:hover:not(:focus), .field select:hover:not(:focus),
+.modal input[type="text"]:hover:not(:focus), .modal select:hover:not(:focus),
+.topbar select:hover:not(:focus) { border-color: #BFCAD6; }
+.field input:focus, .field select:focus,
+.modal input[type="text"]:focus, .modal select:focus,
+.topbar select:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(55, 67, 246, 0.15);
+}
