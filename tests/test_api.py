@@ -60,3 +60,8 @@ def test_blink_endpoint(tmp_path):
     client.post("/api/scan")
     assert client.post("/api/masters/00:02:01:00:00:01/blink").status_code == 200
     assert driver.blinked == ["00:02:01:00:00:01"]
+
+
+def test_config_endpoint(tmp_path):
+    client, _ = _client(tmp_path)
+    assert client.get("/api/config").json() == {"edge_subnet": "192.168.1.0/24"}

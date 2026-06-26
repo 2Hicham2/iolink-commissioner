@@ -1,42 +1,31 @@
 <!doctype html>
 <html lang="fr">
-<head><meta charset="utf-8"><title>IO-Link</title>
-<style>
-body{font-family:system-ui,sans-serif;background:#F0F5F8;color:#15203A;margin:0;padding:20px}
-button{background:#3743F6;color:#fff;border:none;border-radius:8px;padding:8px 14px;cursor:pointer}
-table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
-td,th{padding:10px 12px;text-align:left;border-bottom:1px solid #EDF1F5;font-size:14px}
-</style></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maîtres IO-Link</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
 <body>
-<h2>Maîtres IO-Link</h2>
-<button onclick="scan()">Lancer la découverte</button>
-<p id="msg"></p>
-<table id="t"><thead><tr><th>Maître</th><th>Modèle</th><th>IP</th><th>Action</th></tr></thead><tbody></tbody></table>
-<script>
-async function scan(){
-  document.getElementById('msg').textContent='Découverte…';
-  const r=await (await fetch('/api/scan',{method:'POST'})).json();
-  document.getElementById('msg').textContent=r.masters+' maîtres, '+r.others+' autres';
-  load();
-}
-async function load(){
-  const rows=await (await fetch('/api/masters')).json();
-  const tb=document.querySelector('#t tbody'); tb.innerHTML='';
-  for(const m of rows){
-    const tr=document.createElement('tr');
-    tr.innerHTML=`<td>${m.name||m.mac}</td><td>${m.brand||''} ${m.model||''}</td><td>${m.ip}</td>`+
-      `<td><button onclick="setip('${m.mac}')">Configurer l'IP</button> `+
-      `<button onclick="blink('${m.mac}')">Localiser</button></td>`;
-    tb.appendChild(tr);
-  }
-}
-async function setip(mac){
-  const ip=prompt('Nouvelle IP ?'); if(!ip) return;
-  const r=await fetch('/api/masters/'+mac+'/ip',{method:'POST',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({ip})});
-  if(!r.ok){alert('Erreur: '+(await r.json()).detail);} load();
-}
-async function blink(mac){ await fetch('/api/masters/'+mac+'/blink',{method:'POST'}); }
-load();
-</script>
-</body></html>
+  <div class="wrap">
+    <header class="topbar">
+      <div>
+        <h1>Maîtres IO-Link</h1>
+        <p id="subtitle" class="muted">Segment usine</p>
+      </div>
+      <div class="topbar-actions">
+        <select id="nic" aria-label="Interface réseau"><option>eth0 · segment masters</option></select>
+        <button id="scanBtn" class="btn-primary">Lancer la découverte</button>
+      </div>
+    </header>
+
+    <section id="metrics" class="metrics"></section>
+    <section id="content"></section>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

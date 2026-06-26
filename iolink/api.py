@@ -22,6 +22,10 @@ def create_app(driver, db_path: str, edge_subnet: str) -> FastAPI:
     discovery = DiscoveryService(driver, catalog, inv)
     ip_svc = IpService(driver, inv, edge_subnet)
 
+    @app.get("/api/config")
+    def config():
+        return {"edge_subnet": edge_subnet}
+
     @app.post("/api/scan")
     def scan():
         return discovery.scan()
