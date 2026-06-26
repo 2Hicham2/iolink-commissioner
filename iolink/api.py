@@ -5,7 +5,9 @@ from pydantic import BaseModel
 
 from iolink.catalog import Catalog
 from iolink.inventory import Inventory
+from iolink.ports import PortService, PortError
 from iolink.services import DiscoveryService, IpService, IpWriteError
+from iolink.vendors.registry import get_driver
 
 
 class IpRequest(BaseModel):
@@ -15,12 +17,18 @@ class IpRequest(BaseModel):
     permanent: bool = True
 
 
-def create_app(driver, db_path: str, edge_subnet: str) -> FastAPI:
+class PortRequest(BaseModel):
+    name: str = ""
+    unit: str = ""
+
+
+def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver) -> FastAPI:
     app = FastAPI(title="IO-Link commissioner")
     inv = Inventory(db_path)
     catalog = Catalog.load_default()
     discovery = DiscoveryService(driver, catalog, inv)
     ip_svc = IpService(driver, inv, edge_subnet)
+    port_svc = PortService(inv, driver_lookup)
 
     @app.get("/api/config")
     def config():
@@ -46,5 +54,21 @@ def create_app(driver, db_path: str, edge_subnet: str) -> FastAPI:
     def blink(mac: str):
         ip_svc.blink(mac)
         return {"ok": True}
+
+    @app.get("/api/masters/{mac}/ports")
+    def get_ports(mac: str):
+        try:
+            return port_svc.read_ports(mac)
+        except PortError as e:
+            code = 404 if e.status == "not_found" else 409
+            raise HTTPException(status_code=code, detail=e.status)
+
+    @app.post("/api/masters/{mac}/ports/{port}")
+    def set_port(mac: str, port: int, body: PortRequest):
+        try:
+            return port_svc.set_port(mac, port, body.name, body.unit)
+        except PortError as e:
+            code = 404 if e.status == "not_found" else 409
+            raise HTTPException(status_code=code, detail=e.status)
 
     return app
