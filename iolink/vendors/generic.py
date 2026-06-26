@@ -10,11 +10,16 @@ class GenericDriver:
     def __init__(self, client=None):
         self._client = client
 
-    def _c(self):
+    def _do(self, method, url, **kw):
         if self._client is not None:
-            return self._client
+            r = getattr(self._client, method)(url, **kw)
+            r.raise_for_status()
+            return r
         import httpx
-        return httpx.Client(timeout=5)
+        with httpx.Client(timeout=5) as c:
+            r = getattr(c, method)(url, **kw)
+            r.raise_for_status()
+            return r
 
     def capabilities(self) -> dict:
         return {"can_write_name": True, "can_write_unit": False}
@@ -26,21 +31,19 @@ class GenericDriver:
             return None
 
     def read_ports(self, ip: str) -> List[PortInfo]:
-        r = self._c().get(f"http://{ip}/iolink/ports")
-        r.raise_for_status()
+        r = self._do("get", f"http://{ip}/iolink/ports")
         out = []
         for row in r.json():
             out.append(PortInfo(
                 port=int(row.get("port")),
                 connected_device=row.get("device", "") or "",
                 mode=row.get("mode", "") or "",
+                name=row.get("tag", "") or "",
             ))
         return out
 
     def write_port_name(self, ip: str, port: int, name: str) -> None:
-        r = self._c().put(f"http://{ip}/iolink/ports/{port}/tag",
-                          json={"tag": name})
-        r.raise_for_status()
+        self._do("put", f"http://{ip}/iolink/ports/{port}/tag", json={"tag": name})
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         raise NotImplementedError("generic driver cannot write unit")

@@ -51,6 +51,10 @@ class PortService:
         if unit and caps.get("can_write_unit"):
             driver.write_port_unit(m.ip, port, unit)
             unit_written = True
+        live = {p.port: p for p in driver.read_ports(m.ip)}
+        got = live.get(port)
+        if got is None or got.name != name:
+            raise PortError("verify_failed")
         existing = {p.port: p for p in self._inv.list_ports(mac)}.get(port)
         self._inv.upsert_port(Port(
             master_mac=mac, port=port,

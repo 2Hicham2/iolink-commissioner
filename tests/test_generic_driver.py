@@ -16,7 +16,7 @@ def test_read_ports():
     def handler(req):
         assert req.url.path == "/iolink/ports"
         return httpx.Response(200, json=[
-            {"port": 1, "device": "TA2105", "mode": "IO-Link"},
+            {"port": 1, "device": "TA2105", "mode": "IO-Link", "tag": "Conveyor"},
             {"port": 2, "device": "", "mode": "disabled"},
         ])
     d = GenericDriver(client=make_client(handler))
@@ -24,6 +24,7 @@ def test_read_ports():
     assert len(ports) == 2
     assert ports[0].port == 1 and ports[0].connected_device == "TA2105"
     assert ports[0].mode == "IO-Link"
+    assert ports[0].name == "Conveyor"
 
 
 def test_write_port_name():

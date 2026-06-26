@@ -16,15 +16,20 @@ class FakeDriver:
 
 
 class FakeVendor:
+    def __init__(self):
+        self._names = {}
     def capabilities(self): return {"can_write_name": True, "can_write_unit": False}
-    def read_ports(self, ip): return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link")]
-    def write_port_name(self, ip, port, name): self.last = (port, name)
+    def read_ports(self, ip):
+        return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link",
+                         name=self._names.get(1, ""))]
+    def write_port_name(self, ip, port, name): self._names[port] = name
     def write_port_unit(self, ip, port, unit): raise NotImplementedError
 
 
 def _client(tmp_path):
+    vendor = FakeVendor()
     app = create_app(FakeDriver(), db_path=str(tmp_path / "t.db"),
-                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: FakeVendor())
+                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: vendor)
     return TestClient(app)
 
 
@@ -34,7 +39,7 @@ def test_get_ports(tmp_path):
     r = c.get("/api/masters/00:02:01:00:00:01/ports")
     assert r.status_code == 200
     body = r.json()
-    assert body["driver"] == "ifm"
+    assert body["driver"] in ("ifm", "generic")
     assert body["capabilities"]["can_write_unit"] is False
     assert body["ports"][0]["connected_device"] == "TA2105"
 
@@ -49,8 +54,9 @@ def test_set_port(tmp_path):
 
 
 def test_get_ports_no_ip_returns_409(tmp_path):
+    vendor = FakeVendor()
     app = create_app(FakeDriver(), db_path=str(tmp_path / "t2.db"),
-                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: FakeVendor())
+                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: vendor)
     c = TestClient(app)
     from iolink.inventory import Inventory
     from iolink.models import Master

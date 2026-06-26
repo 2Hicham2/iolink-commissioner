@@ -10,19 +10,19 @@ class IfmDriver:
     def __init__(self, client=None):
         self._client = client
 
-    def _c(self):
-        if self._client is not None:
-            return self._client
-        import httpx
-        return httpx.Client(timeout=5)
-
     def _req(self, ip: str, adr: str, data=None) -> dict:
         body = {"code": "request", "cid": -1, "adr": adr}
         if data is not None:
             body["data"] = data
-        r = self._c().post(f"http://{ip}/", json=body)
-        r.raise_for_status()
-        return r.json()
+        if self._client is not None:
+            r = self._client.post(f"http://{ip}/", json=body)
+            r.raise_for_status()
+            return r.json()
+        import httpx
+        with httpx.Client(timeout=5) as c:
+            r = c.post(f"http://{ip}/", json=body)
+            r.raise_for_status()
+            return r.json()
 
     def capabilities(self) -> dict:
         return {"can_write_name": True, "can_write_unit": False}
@@ -41,14 +41,24 @@ class IfmDriver:
         n = self._count(ip)
         ports = []
         for i in range(1, n + 1):
-            name = self._req(
+            name_dev = self._req(
                 ip, f"/iolinkmaster/port[{i}]/iolinkdevice/productname/getdata"
             )["data"]["value"] or ""
             mode = self._req(
                 ip, f"/iolinkmaster/port[{i}]/mode/getdata"
             )["data"]["value"]
-            ports.append(PortInfo(port=i, connected_device=name,
-                                  mode="IO-Link" if name else str(mode)))
+            tag_res = self._req(
+                ip, f"/iolinkmaster/port[{i}]/iolinkdevice/iolreadacyclic/getdata",
+                data={"index": 24, "subindex": 0},
+            )
+            hexv = (tag_res.get("data") or {}).get("value") or ""
+            try:
+                tag = bytes.fromhex(hexv).decode("utf-8") if hexv else ""
+            except ValueError:
+                tag = ""
+            ports.append(PortInfo(port=i, connected_device=name_dev,
+                                  mode="IO-Link" if name_dev else str(mode),
+                                  name=tag))
         return ports
 
     def write_port_name(self, ip: str, port: int, name: str) -> None:

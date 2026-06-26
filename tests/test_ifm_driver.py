@@ -25,11 +25,16 @@ def test_read_ports_queries_each_port():
             return httpx.Response(200, json={"data": {"value": ""}})
         if "pdin" in adr or "mode" in adr:
             return httpx.Response(200, json={"data": {"value": 1}})
+        if "port[1]" in adr and "iolreadacyclic" in adr:
+            return httpx.Response(200, json={"data": {"value": "436F6E76"}})
+        if "iolreadacyclic" in adr:
+            return httpx.Response(200, json={"data": {"value": ""}})
         return httpx.Response(200, json={"data": {"value": ""}})
     d = IfmDriver(client=make_client(handler))
     ports = d.read_ports("192.168.1.11")
     assert [p.port for p in ports] == [1, 2]
     assert ports[0].connected_device == "TA2105"
+    assert ports[0].name == "Conv"
 
 
 def test_write_port_name_uses_iolwriteacyclic_index_24():

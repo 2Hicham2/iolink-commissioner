@@ -7,19 +7,22 @@ class FakeVendor:
     def __init__(self, can_unit=False):
         self._can_unit = can_unit
         self.named = []
-        self.unated = []
+        self.units = []
+        self._names = {}
 
     def capabilities(self):
         return {"can_write_name": True, "can_write_unit": self._can_unit}
 
     def read_ports(self, ip):
-        return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link")]
+        return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link",
+                         name=self._names.get(1, ""))]
 
     def write_port_name(self, ip, port, name):
         self.named.append((port, name))
+        self._names[port] = name
 
     def write_port_unit(self, ip, port, unit):
-        self.unated.append((port, unit))
+        self.units.append((port, unit))
 
 
 def _svc(tmp_path, vendor):
@@ -54,7 +57,7 @@ def test_set_port_name_stores_unit_as_label_when_unsupported(tmp_path):
     svc.read_ports("AA:01")
     svc.set_port("AA:01", 1, "Conveyor temp", "°C")
     assert v.named == [(1, "Conveyor temp")]
-    assert v.unated == []
+    assert v.units == []
     port = inv.list_ports("AA:01")[0]
     assert port.name == "Conveyor temp" and port.unit == "°C"
     assert port.name_written is True and port.unit_written is False
@@ -65,5 +68,19 @@ def test_set_port_writes_unit_when_supported(tmp_path):
     inv, svc = _svc(tmp_path, v)
     svc.read_ports("AA:01")
     svc.set_port("AA:01", 1, "Conveyor temp", "°C")
-    assert v.unated == [(1, "°C")]
+    assert v.units == [(1, "°C")]
     assert inv.list_ports("AA:01")[0].unit_written is True
+
+
+def test_set_port_verify_failed(tmp_path):
+    class BadVendor(FakeVendor):
+        def write_port_name(self, ip, port, name):
+            self.named.append((port, name))  # does NOT update _names -> read-back mismatch
+    v = BadVendor()
+    inv, svc = _svc(tmp_path, v)
+    svc.read_ports("AA:01")
+    try:
+        svc.set_port("AA:01", 1, "Conveyor temp", "")
+        assert False, "expected PortError"
+    except PortError as e:
+        assert e.status == "verify_failed"
