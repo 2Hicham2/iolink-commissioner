@@ -5,6 +5,7 @@ import MetricsRow from "./components/MetricsRow.jsx";
 import InventoryTable from "./components/InventoryTable.jsx";
 import EditIpModal from "./components/EditIpModal.jsx";
 import Toast from "./components/Toast.jsx";
+import ConnectorView from "./components/ConnectorView.jsx";
 
 export default function App() {
   const [masters, setMasters] = useState([]);
@@ -12,6 +13,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [toast, setToast] = useState("");
   const [editing, setEditing] = useState(null);
+  const [viewing, setViewing] = useState(null);
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
 
@@ -49,7 +51,9 @@ export default function App() {
     <div className="wrap">
       <ScanBar subnet={subnet} scanning={scanning} onScan={scan} />
       <MetricsRow masters={masters} />
-      {masters.length === 0 ? (
+      {viewing ? (
+        <ConnectorView master={viewing} onBack={() => setViewing(null)} flash={flash} />
+      ) : masters.length === 0 ? (
         <div className="card"><div className="empty">
           <h2>Aucun maître dans l'inventaire</h2>
           <p>Branchez les maîtres sur le même segment, puis lancez une découverte.</p>
@@ -57,7 +61,7 @@ export default function App() {
         </div></div>
       ) : (
         <InventoryTable masters={masters} onBlink={blink}
-          onEditIp={(m) => setEditing(m)} onPorts={() => flash("Vue connecteurs — étape suivante")} />
+          onEditIp={(m) => setEditing(m)} onPorts={(m) => setViewing(m)} />
       )}
       {editing && <EditIpModal master={editing} masters={masters} subnet={subnet}
         onClose={() => setEditing(null)} onApply={applyIp} />}
