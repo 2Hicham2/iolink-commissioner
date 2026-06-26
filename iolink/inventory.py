@@ -20,6 +20,14 @@ class Inventory:
             f'CREATE TABLE IF NOT EXISTS masters ({cols}, PRIMARY KEY ("mac"))'
         )
         self._conn.commit()
+        existing_cols = {row[1] for row in
+                         self._conn.execute('PRAGMA table_info(masters)')}
+        for c in _COLS:
+            if c not in existing_cols:
+                coltype = "INTEGER" if c in ("port_count", "online") else "TEXT"
+                self._conn.execute(
+                    f'ALTER TABLE masters ADD COLUMN "{c}" {coltype}')
+        self._conn.commit()
         pcols = ", ".join(
             f'"{c}" INTEGER' if c in ("port", "name_written", "unit_written")
             else f'"{c}" TEXT' for c in _PORT_COLS
@@ -85,6 +93,22 @@ class Inventory:
             d["unit_written"] = bool(d["unit_written"])
             out.append(Port(**d))
         return out
+
+    def set_location(self, mac: str, line: str, machine: str):
+        m = self.get(mac)
+        if m is None:
+            return None
+        m.line = line
+        m.machine = machine
+        self.upsert(m)
+        return m
+
+    def distinct_locations(self) -> dict:
+        lines = [r[0] for r in self._conn.execute(
+            'SELECT DISTINCT "line" FROM masters WHERE "line" != \'\' ORDER BY "line"')]
+        machines = [r[0] for r in self._conn.execute(
+            'SELECT DISTINCT "machine" FROM masters WHERE "machine" != \'\' ORDER BY "machine"')]
+        return {"lines": lines, "machines": machines}
 
     @staticmethod
     def _row_to_master(r: sqlite3.Row) -> Master:
