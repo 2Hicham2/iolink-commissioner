@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { api } from "../api.js";
 import PortConfigPanel from "./PortConfigPanel.jsx";
 import M12Connector from "./M12Connector.jsx";
@@ -37,7 +38,7 @@ export default function ConnectorView({ master, onBack, flash }) {
   return (
     <section className="card" style={{ padding: 16 }}>
       <div style={{ marginBottom: 12 }}>
-        <button className="btn-ghost" onClick={onBack}>← Inventaire</button>
+        <button className="btn-ghost" onClick={onBack}><ArrowLeft size={15} /> Inventaire</button>
         <div style={{ fontWeight: 500, marginTop: 6 }}>{master.name || master.mac}</div>
         <div className="muted mono" style={{ fontSize: 12 }}>{master.brand} {master.model} · {master.ip}</div>
       </div>
@@ -54,7 +55,7 @@ export default function ConnectorView({ master, onBack, flash }) {
             ))}
           </div>
         </div>
-        <div><PortConfigPanel port={selPort} caps={data.capabilities} onSave={save} /></div>
+        <div className="port-config-col"><PortConfigPanel port={selPort} caps={data.capabilities} onSave={save} /></div>
       </div>
     </section>
   );

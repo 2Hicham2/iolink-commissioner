@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { CircleCheck, Circle, PlugZap, MousePointerClick, Save } from "lucide-react";
 
 const UNITS = ["°C", "°F", "bar", "kPa", "%", "mm", "A", "V", "rpm", "l/min", "count"];
 
@@ -8,10 +9,18 @@ export default function PortConfigPanel({ port, caps, onSave }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => { setName(port?.name || ""); setUnit(port?.unit || UNITS[0]); }, [port]);
 
-  if (!port) return <div className="muted" style={{ padding: 24, textAlign: "center" }}>
-    Sélectionnez un connecteur M12 à gauche pour le configurer.</div>;
-  if (!port.connected_device) return <div className="muted" style={{ padding: 24, textAlign: "center" }}>
-    Port {port.port} — aucun appareil connecté.</div>;
+  if (!port) return (
+    <div className="port-empty">
+      <MousePointerClick size={30} aria-hidden="true" />
+      <p>Sélectionnez un connecteur M12 à gauche pour le configurer.</p>
+    </div>
+  );
+  if (!port.connected_device) return (
+    <div className="port-empty">
+      <PlugZap size={30} aria-hidden="true" />
+      <p>Port {port.port} — aucun appareil connecté.</p>
+    </div>
+  );
 
   async function save() {
     setBusy(true);
@@ -23,27 +32,42 @@ export default function PortConfigPanel({ port, caps, onSave }) {
   }
 
   return (
-    <div>
-      <div style={{ fontWeight: 500, marginBottom: 4 }}>
-        Port {port.port} · {port.connected_device}</div>
-      <div style={{ fontSize: 11, marginBottom: 14 }}>
-        <span style={{ background: "#E7E9FE", color: "#3743F6", borderRadius: 6, padding: "1px 7px" }}>
-          {port.mode || "IO-Link"}</span>
-        {port.name_written ? <span style={{ color: "#2E9E6B", marginLeft: 8 }}>✓ écrit</span>
-          : <span style={{ color: "#BA7517", marginLeft: 8 }}>○ non enregistré</span>}
+    <div className="port-panel">
+      <div className="port-panel-head">
+        <div>
+          <div className="port-title">Port {port.port}</div>
+          <div className="port-device">{port.connected_device}</div>
+        </div>
+        {port.name_written
+          ? <span className="badge badge-ok"><CircleCheck size={14} /> écrit</span>
+          : <span className="badge badge-warn"><Circle size={14} /> non enregistré</span>}
       </div>
-      <label style={{ fontSize: 12, color: "#6B7689" }}>Nom du port
+
+      <span className="chip">{port.mode || "IO-Link"}</span>
+
+      <label className="field">
+        <span>Nom du port</span>
         <input type="text" value={name} onChange={(e) => setName(e.target.value)}
-          placeholder="ex. Température convoyeur" /></label>
-      <div className="row2" style={{ alignItems: "flex-end", marginTop: 10 }}>
-        <label style={{ fontSize: 12, color: "#6B7689" }}>Unité
-          <select value={unit} onChange={(e) => setUnit(e.target.value)}>
-            {UNITS.map((u) => <option key={u}>{u}</option>)}</select></label>
-        <button className="btn-primary" onClick={save} disabled={busy}>
-          {busy ? "Écriture…" : "Enregistrer"}</button>
-      </div>
-      {!caps.can_write_unit && <div style={{ fontSize: 11, color: "#6B7689", marginTop: 10 }}>
-        L'unité est stockée comme étiquette (non écrite sur l'appareil pour cette marque).</div>}
+          placeholder="ex. Température convoyeur"
+          onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
+      </label>
+
+      <label className="field field-unit">
+        <span>Unité</span>
+        <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+          {UNITS.map((u) => <option key={u}>{u}</option>)}
+        </select>
+      </label>
+
+      {!caps.can_write_unit && (
+        <p className="field-note">
+          L'unité est stockée comme étiquette (non écrite sur l'appareil pour cette marque).
+        </p>
+      )}
+
+      <button className="btn-primary port-save" onClick={save} disabled={busy}>
+        <Save size={16} /> {busy ? "Écriture…" : "Enregistrer"}
+      </button>
     </div>
   );
 }
