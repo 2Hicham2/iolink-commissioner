@@ -4,6 +4,7 @@ import ScanBar from "./components/ScanBar.jsx";
 import MetricsRow from "./components/MetricsRow.jsx";
 import InventoryTable from "./components/InventoryTable.jsx";
 import EditIpModal from "./components/EditIpModal.jsx";
+import AssignModal from "./components/AssignModal.jsx";
 import Toast from "./components/Toast.jsx";
 import ConnectorView from "./components/ConnectorView.jsx";
 
@@ -14,6 +15,8 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [assigning, setAssigning] = useState(null);
+  const [locations, setLocations] = useState({ lines: [], machines: [] });
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
 
@@ -21,9 +24,14 @@ export default function App() {
     const r = await api.masters();
     setMasters(r.ok && Array.isArray(r.body) ? r.body : []);
   }
+  async function loadLocations() {
+    const r = await api.locations();
+    if (r.ok && r.body) setLocations(r.body);
+  }
   useEffect(() => {
     api.config().then((r) => { if (r.ok && r.body) setSubnet(r.body.edge_subnet); });
     load();
+    loadLocations();
   }, []);
 
   async function scan() {
@@ -32,6 +40,11 @@ export default function App() {
     setScanning(false);
     if (r.ok) flash(`${r.body.masters} maître(s), ${r.body.others} autre(s)`);
     await load();
+  }
+  async function saveLocation(body) {
+    const r = await api.setLocation(assigning.mac, body);
+    if (r.ok) { setAssigning(null); flash("Ligne / machine enregistrée"); await load(); await loadLocations(); }
+    else { flash("Erreur : " + (r.body?.detail || "échec")); }
   }
   async function blink(mac) {
     const r = await api.blink(mac);
@@ -61,10 +74,13 @@ export default function App() {
         </div></div>
       ) : (
         <InventoryTable masters={masters} onBlink={blink}
-          onEditIp={(m) => setEditing(m)} onPorts={(m) => setViewing(m)} />
+          onEditIp={(m) => setEditing(m)} onPorts={(m) => setViewing(m)}
+          onAssign={(m) => setAssigning(m)} />
       )}
       {editing && <EditIpModal master={editing} masters={masters} subnet={subnet}
         onClose={() => setEditing(null)} onApply={applyIp} />}
+      {assigning && <AssignModal master={assigning} locations={locations}
+        onClose={() => setAssigning(null)} onSave={saveLocation} />}
       <Toast msg={toast} />
     </div>
   );
