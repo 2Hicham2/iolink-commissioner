@@ -33,3 +33,20 @@ def test_no_match_is_unknown():
     c = classify(dev, _cat())
     assert c.classification == Classification.UNKNOWN
     assert c.brand is None
+
+
+def test_type_string_beats_oui_for_port_count():
+    # ifm OUI is shared by AL1320 (4 ports) and AL1350 (8 ports); the type
+    # string must pick the exact model so the right port count is used.
+    dev = RawDevice(mac="00:02:01:11:22:33", type_string="AL1350")
+    c = classify(dev, _cat())
+    assert c.model == "AL1350" and c.port_count == 8
+
+
+def test_known_port_counts_present():
+    cat = _cat()
+    counts = {}
+    for ts in ("AL1320", "AL1350", "BNI0006", "TBEN-L16"):
+        e = cat.match_type_string(ts)
+        counts[ts] = e.port_count if e else None
+    assert counts == {"AL1320": 4, "AL1350": 8, "BNI0006": 6, "TBEN-L16": 16}

@@ -1,6 +1,19 @@
 [
   {
     "brand": "ifm",
+    "model": "AL1320",
+    "is_master": true,
+    "port_count": 4,
+    "driver": "ifm",
+    "vendor_id": 302,
+    "device_id": 1020,
+    "oui": "00:02:01",
+    "type_pattern": "^AL132",
+    "mgmt_endpoint": "http://{ip}/",
+    "source": "bundled"
+  },
+  {
+    "brand": "ifm",
     "model": "AL1350",
     "is_master": true,
     "port_count": 8,
@@ -8,18 +21,38 @@
     "vendor_id": 302,
     "device_id": 1026,
     "oui": "00:02:01",
-    "type_pattern": "^AL13",
+    "type_pattern": "^AL135",
     "mgmt_endpoint": "http://{ip}/",
     "source": "bundled"
   },
   {
     "brand": "Balluff",
-    "model": "BNI",
+    "model": "BNI0006 (6-port)",
+    "is_master": true,
+    "port_count": 6,
+    "driver": "balluff",
+    "oui": "00:0e:8c",
+    "type_pattern": "^BNI00",
+    "source": "bundled"
+  },
+  {
+    "brand": "Balluff",
+    "model": "BNI (8-port)",
     "is_master": true,
     "port_count": 8,
     "driver": "balluff",
     "oui": "00:0e:8c",
     "type_pattern": "^BNI",
+    "source": "bundled"
+  },
+  {
+    "brand": "Turck",
+    "model": "TBEN-L16",
+    "is_master": true,
+    "port_count": 16,
+    "driver": "turck",
+    "oui": "00:07:46",
+    "type_pattern": "^TBEN",
     "source": "bundled"
   }
 ]

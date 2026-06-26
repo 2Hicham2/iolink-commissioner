@@ -7,7 +7,7 @@ def classify(dev: RawDevice, catalog: Catalog) -> ClassifiedDevice:
     if entry and entry.is_master:
         return _from_entry(dev, entry, Classification.CONFIRMED_MASTER, "high")
 
-    entry = catalog.match_oui(dev.oui) or catalog.match_type_string(dev.type_string)
+    entry = catalog.match_type_string(dev.type_string) or catalog.match_oui(dev.oui)
     if entry and entry.is_master:
         return _from_entry(dev, entry, Classification.LIKELY_MASTER, "medium")
 

@@ -23,16 +23,25 @@ from iolink.models import Port, PortInfo, RawDevice
 from iolink.services import DiscoveryService
 
 
+# ip -> number of IO-Link ports the fake master exposes (4 / 6 / 8 / 16)
+PORTS_BY_IP = {
+    "192.168.1.11": 4,
+    "192.168.1.12": 6,
+    "192.168.1.13": 8,
+    "192.168.1.14": 16,
+}
+
+
 def _devices():
     return [
-        RawDevice(mac="00:02:01:00:00:AA", vendor_id=302, device_id=1026,
-                  ip="192.168.1.11", name="master-lig01-01"),
-        RawDevice(mac="00:02:01:00:00:BB", vendor_id=302, device_id=1026,
-                  ip="192.168.1.250", name="master-lig01-02"),
+        RawDevice(mac="00:02:01:00:00:AA", type_string="AL1320",
+                  ip="192.168.1.11", name="master-lig01-01"),   # ifm, 4 ports
+        RawDevice(mac="00:0e:8c:00:00:BB", type_string="BNI0006",
+                  ip="192.168.1.12", name="master-lig01-02"),   # Balluff, 6 ports
         RawDevice(mac="00:02:01:00:00:CC", vendor_id=302, device_id=1026,
-                  ip="192.168.1.250", name="master-lig01-03"),
-        RawDevice(mac="00:0e:8c:11:22:33", ip="192.168.1.13",
-                  type_string="BNI-XYZ", name="master-lig02-01"),
+                  type_string="AL1350", ip="192.168.1.13", name="master-lig02-01"),  # ifm, 8 ports
+        RawDevice(mac="00:07:46:00:00:DD", type_string="TBEN-L16",
+                  ip="192.168.1.14", name="master-lig02-02"),   # Turck, 16 ports
     ]
 
 
@@ -53,19 +62,21 @@ class FakeDiscovery:
 
 
 class FakeVendor:
-    _names = {1: "Température convoyeur"}
+    def __init__(self):
+        self._names = {}
 
     def capabilities(self):
         return {"can_write_name": True, "can_write_unit": False}
 
     def read_ports(self, ip):
+        n = PORTS_BY_IP.get(ip, 8)
         devs = {1: "TA2105 température", 2: "PN7070 pression"}
         return [PortInfo(port=i, connected_device=devs.get(i, ""),
                          mode="IO-Link" if i in devs else "disabled",
-                         name=FakeVendor._names.get(i, "")) for i in range(1, 9)]
+                         name=self._names.get((ip, i), "")) for i in range(1, n + 1)]
 
     def write_port_name(self, ip, port, name):
-        FakeVendor._names[port] = name
+        self._names[(ip, port)] = name
 
     def write_port_unit(self, ip, port, unit):
         raise NotImplementedError
