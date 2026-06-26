@@ -1,0 +1,45 @@
+import json
+
+import httpx
+
+from iolink.vendors.ifm import IfmDriver
+
+
+def make_client(handler):
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_capabilities():
+    assert IfmDriver().capabilities() == {"can_write_name": True, "can_write_unit": False}
+
+
+def test_read_ports_queries_each_port():
+    def handler(req):
+        body = json.loads(req.read())
+        adr = body["adr"]
+        if adr.endswith("/iolinkmaster/numberofports/getdata"):
+            return httpx.Response(200, json={"data": {"value": 2}})
+        if "port[1]" in adr and "productname" in adr:
+            return httpx.Response(200, json={"data": {"value": "TA2105"}})
+        if "port[2]" in adr and "productname" in adr:
+            return httpx.Response(200, json={"data": {"value": ""}})
+        if "pdin" in adr or "mode" in adr:
+            return httpx.Response(200, json={"data": {"value": 1}})
+        return httpx.Response(200, json={"data": {"value": ""}})
+    d = IfmDriver(client=make_client(handler))
+    ports = d.read_ports("192.168.1.11")
+    assert [p.port for p in ports] == [1, 2]
+    assert ports[0].connected_device == "TA2105"
+
+
+def test_write_port_name_uses_iolwriteacyclic_index_24():
+    seen = {}
+    def handler(req):
+        body = json.loads(req.read())
+        seen["adr"] = body["adr"]
+        seen["data"] = body.get("data")
+        return httpx.Response(200, json={"data": {}})
+    d = IfmDriver(client=make_client(handler))
+    d.write_port_name("192.168.1.11", 2, "Conveyor temp")
+    assert "port[2]" in seen["adr"] and "iolwriteacyclic" in seen["adr"]
+    assert seen["data"]["index"] == 24
