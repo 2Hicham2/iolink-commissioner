@@ -115,4 +115,7 @@ class Inventory:
         d = {c: r[c] for c in _COLS}
         d["online"] = bool(d["online"])
         d["port_count"] = int(d["port_count"] or 0)
+        for c in ("line", "machine", "name", "ip", "netmask", "gateway"):
+            if d.get(c) is None:
+                d[c] = ""
         return Master(**d)
