@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Radar } from "lucide-react";
 import { api } from "./api.js";
 import ScanBar from "./components/ScanBar.jsx";
 import MetricsRow from "./components/MetricsRow.jsx";
@@ -68,9 +69,10 @@ export default function App() {
         <ConnectorView master={viewing} onBack={() => setViewing(null)} flash={flash} />
       ) : masters.length === 0 ? (
         <div className="card"><div className="empty">
+          <Radar size={40} className="empty-icon" aria-hidden="true" />
           <h2>Aucun maître dans l'inventaire</h2>
           <p>Branchez les maîtres sur le même segment, puis lancez une découverte.</p>
-          <button className="btn-primary" onClick={scan}>Lancer la découverte</button>
+          <button className="btn-primary" onClick={scan}><Radar size={16} /> Lancer la découverte</button>
         </div></div>
       ) : (
         <InventoryTable masters={masters} onBlink={blink}
