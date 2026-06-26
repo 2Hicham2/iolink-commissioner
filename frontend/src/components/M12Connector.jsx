@@ -1,4 +1,4 @@
-export default function M12Connector({ label, ledColor = "#C9D2DC", selected = false, onClick }) {
+﻿export default function M12Connector({ label, ledColor = "#C9D2DC", selected = false, onClick }) {
   const interactive = typeof onClick === "function";
   return (
     <div
