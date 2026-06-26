@@ -65,7 +65,8 @@ class Master:
     gateway: str = ""
     name: str = ""
     port_count: int = 0
-    group: str = ""
+    line: str = ""
+    machine: str = ""
     online: bool = True
     last_seen: str = ""
 
