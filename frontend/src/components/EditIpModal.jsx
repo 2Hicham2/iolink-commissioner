@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
+import { X } from "lucide-react";
 import { ipToInt, inSubnet } from "../lib/validation.js";
 
 export default function EditIpModal({ master, masters, subnet, onClose, onApply }) {
@@ -7,6 +8,14 @@ export default function EditIpModal({ master, masters, subnet, onClose, onApply 
   const [gw, setGw] = useState(master.gateway || "");
   const [perm, setPerm] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  const ipRef = useRef(null);
+  useEffect(() => {
+    ipRef.current?.focus();
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const used = masters.filter((m) => m.mac !== master.mac && m.ip).map((m) => m.ip);
   let status = "free";
@@ -31,11 +40,12 @@ export default function EditIpModal({ master, masters, subnet, onClose, onApply 
     <div className="modal-overlay" onClick={(e) => e.target.classList.contains("modal-overlay") && onClose()}>
       <div className="modal"><div className="modal-accent"></div><div className="modal-body">
         <div className="modal-head"><h3>Configurer l'adresse IP</h3>
-          <button className="btn-ghost" onClick={onClose}>✕</button></div>
+          <button className="btn-ghost" aria-label="Fermer" onClick={onClose}><X size={18} /></button></div>
         <div className="muted mono" style={{ fontSize: 12, margin: "4px 0 14px" }}>
           {master.name || master.mac} · {master.mac}</div>
         <label>Adresse IP
-          <input type="text" value={ip} onChange={(e) => setIp(e.target.value)} />
+          <input type="text" ref={ipRef} value={ip} onChange={(e) => setIp(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") apply(); }} />
           <span className={"field-status " + statusCls}>{statusText}</span></label>
         <div className="row2">
           <label>Masque<input type="text" value={mask} onChange={(e) => setMask(e.target.value)} /></label>
