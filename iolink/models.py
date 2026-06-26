@@ -68,3 +68,24 @@ class Master:
     group: str = ""
     online: bool = True
     last_seen: str = ""
+
+
+@dataclass
+class PortInfo:
+    port: int
+    connected_device: str = ""
+    mode: str = ""
+    name: str = ""
+    unit: str = ""
+
+
+@dataclass
+class Port:
+    master_mac: str
+    port: int
+    connected_device: str = ""
+    mode: str = ""
+    name: str = ""
+    unit: str = ""
+    name_written: bool = False
+    unit_written: bool = False
