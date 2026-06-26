@@ -1,0 +1,55 @@
+import sqlite3
+from dataclasses import asdict, fields
+from typing import List
+
+from iolink.models import Master
+
+_COLS = [f.name for f in fields(Master)]
+
+
+class Inventory:
+    def __init__(self, path: str):
+        self._conn = sqlite3.connect(path)
+        self._conn.row_factory = sqlite3.Row
+        cols = ", ".join(
+            f'"{c}" TEXT' if c not in ("port_count", "online") else f'"{c}" INTEGER'
+            for c in _COLS
+        )
+        self._conn.execute(
+            f'CREATE TABLE IF NOT EXISTS masters ({cols}, PRIMARY KEY ("mac"))'
+        )
+        self._conn.commit()
+
+    def upsert(self, m: Master) -> None:
+        d = asdict(m)
+        d["online"] = 1 if m.online else 0
+        col_list = ", ".join(f'"{c}"' for c in _COLS)
+        placeholders = ", ".join("?" for _ in _COLS)
+        updates = ", ".join(f'"{c}"=excluded."{c}"' for c in _COLS if c != "mac")
+        self._conn.execute(
+            f"INSERT INTO masters ({col_list}) VALUES ({placeholders}) "
+            f'ON CONFLICT("mac") DO UPDATE SET {updates}',
+            [d[c] for c in _COLS],
+        )
+        self._conn.commit()
+
+    def list_masters(self) -> List[Master]:
+        rows = self._conn.execute('SELECT * FROM masters ORDER BY "mac"').fetchall()
+        return [self._row_to_master(r) for r in rows]
+
+    def get(self, mac: str) -> Master | None:
+        r = self._conn.execute('SELECT * FROM masters WHERE "mac"=?', (mac,)).fetchone()
+        return self._row_to_master(r) if r else None
+
+    def used_ips(self, exclude_mac: str = "") -> List[str]:
+        rows = self._conn.execute(
+            'SELECT "ip" FROM masters WHERE "mac" != ? AND "ip" != ""', (exclude_mac,)
+        ).fetchall()
+        return [r["ip"] for r in rows]
+
+    @staticmethod
+    def _row_to_master(r: sqlite3.Row) -> Master:
+        d = {c: r[c] for c in _COLS}
+        d["online"] = bool(d["online"])
+        d["port_count"] = int(d["port_count"] or 0)
+        return Master(**d)
