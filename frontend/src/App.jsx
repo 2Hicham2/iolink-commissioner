@@ -1,3 +1,67 @@
+import { useEffect, useState } from "react";
+import { api } from "./api.js";
+import ScanBar from "./components/ScanBar.jsx";
+import MetricsRow from "./components/MetricsRow.jsx";
+import InventoryTable from "./components/InventoryTable.jsx";
+import EditIpModal from "./components/EditIpModal.jsx";
+import Toast from "./components/Toast.jsx";
+
 export default function App() {
-  return <div className="wrap"><h1>Maîtres IO-Link</h1></div>;
+  const [masters, setMasters] = useState([]);
+  const [subnet, setSubnet] = useState("192.168.1.0/24");
+  const [scanning, setScanning] = useState(false);
+  const [toast, setToast] = useState("");
+  const [editing, setEditing] = useState(null);
+
+  const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
+
+  async function load() {
+    const r = await api.masters();
+    setMasters(r.ok && Array.isArray(r.body) ? r.body : []);
+  }
+  useEffect(() => {
+    api.config().then((r) => { if (r.ok && r.body) setSubnet(r.body.edge_subnet); });
+    load();
+  }, []);
+
+  async function scan() {
+    setScanning(true);
+    const r = await api.scan();
+    setScanning(false);
+    if (r.ok) flash(`${r.body.masters} maître(s), ${r.body.others} autre(s)`);
+    await load();
+  }
+  async function blink(mac) {
+    const r = await api.blink(mac);
+    flash(r.ok ? "Le maître clignote — repérez le boîtier" : "Échec du clignotement");
+  }
+  async function applyIp(body) {
+    const r = await api.setIp(editing.mac, body);
+    if (r.ok) { setEditing(null); flash("Adresse IP mise à jour"); await load(); }
+    else {
+      const fr = { used: "déjà utilisée", invalid: "format invalide",
+        verify_failed: "vérification échouée" }[r.body?.detail] || r.body?.detail || "échec";
+      flash("Erreur : " + fr);
+    }
+  }
+
+  return (
+    <div className="wrap">
+      <ScanBar subnet={subnet} scanning={scanning} onScan={scan} />
+      <MetricsRow masters={masters} />
+      {masters.length === 0 ? (
+        <div className="card"><div className="empty">
+          <h2>Aucun maître dans l'inventaire</h2>
+          <p>Branchez les maîtres sur le même segment, puis lancez une découverte.</p>
+          <button className="btn-primary" onClick={scan}>Lancer la découverte</button>
+        </div></div>
+      ) : (
+        <InventoryTable masters={masters} onBlink={blink}
+          onEditIp={(m) => setEditing(m)} onPorts={() => flash("Vue connecteurs — étape suivante")} />
+      )}
+      {editing && <EditIpModal master={editing} masters={masters} subnet={subnet}
+        onClose={() => setEditing(null)} onApply={applyIp} />}
+      <Toast msg={toast} />
+    </div>
+  );
 }
