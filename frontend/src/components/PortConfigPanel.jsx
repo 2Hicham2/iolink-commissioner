@@ -15,8 +15,11 @@ export default function PortConfigPanel({ port, caps, onSave }) {
 
   async function save() {
     setBusy(true);
-    await onSave(port.port, { name, unit });
-    setBusy(false);
+    try {
+      await onSave(port.port, { name, unit });
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

@@ -20,8 +20,11 @@ export default function EditIpModal({ master, masters, subnet, onClose, onApply 
   async function apply() {
     if (status === "invalid" || status === "used") return;
     setBusy(true);
-    await onApply({ ip, netmask: mask || "255.255.255.0", gateway: gw, permanent: perm });
-    setBusy(false);
+    try {
+      await onApply({ ip, netmask: mask || "255.255.255.0", gateway: gw, permanent: perm });
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
