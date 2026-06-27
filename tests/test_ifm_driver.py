@@ -10,7 +10,8 @@ def make_client(handler):
 
 
 def test_capabilities():
-    assert IfmDriver().capabilities() == {"can_write_name": True, "can_write_unit": False}
+    assert IfmDriver().capabilities() == {"can_write_name": True, "can_write_unit": False,
+                                          "can_write_mode": True}
 
 
 def test_read_ports_queries_each_port():
@@ -48,3 +49,16 @@ def test_write_port_name_uses_iolwriteacyclic_index_24():
     d.write_port_name("192.168.1.11", 2, "Conveyor temp")
     assert "port[2]" in seen["adr"] and "iolwriteacyclic" in seen["adr"]
     assert seen["data"]["index"] == 24
+
+
+def test_write_port_mode_setdata():
+    seen = {}
+    def handler(req):
+        body = json.loads(req.read())
+        seen["adr"] = body["adr"]
+        seen["data"] = body.get("data")
+        return httpx.Response(200, json={"data": {}})
+    d = IfmDriver(client=make_client(handler))
+    d.write_port_mode("192.168.1.11", 2, "IO-Link")
+    assert "port[2]" in seen["adr"] and seen["adr"].endswith("/mode/setdata")
+    assert seen["data"]["value"] == 3

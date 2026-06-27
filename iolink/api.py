@@ -20,6 +20,7 @@ class IpRequest(BaseModel):
 class PortRequest(BaseModel):
     name: str = ""
     unit: str = ""
+    mode: str = ""
 
 
 class LocationRequest(BaseModel):
@@ -71,7 +72,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver)
     @app.post("/api/masters/{mac}/ports/{port}")
     def set_port(mac: str, port: int, body: PortRequest):
         try:
-            return port_svc.set_port(mac, port, body.name, body.unit)
+            return port_svc.set_port(mac, port, body.name, body.unit, body.mode)
         except PortError as e:
             code = 404 if e.status == "not_found" else 409
             raise HTTPException(status_code=code, detail=e.status)

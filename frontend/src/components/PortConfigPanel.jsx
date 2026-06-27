@@ -2,12 +2,22 @@ import { useState, useEffect } from "react";
 import { CircleCheck, Circle, PlugZap, MousePointerClick, Save } from "lucide-react";
 
 const UNITS = ["°C", "°F", "bar", "kPa", "%", "mm", "A", "V", "rpm", "l/min", "count"];
+const MODES = ["IO-Link", "DI", "DO", "Disabled"];
+
+function initialMode(port) {
+  return MODES.includes(port?.mode) ? port.mode : MODES[0];
+}
 
 export default function PortConfigPanel({ port, caps, onSave }) {
   const [name, setName] = useState(port?.name || "");
   const [unit, setUnit] = useState(port?.unit || UNITS[0]);
+  const [mode, setMode] = useState(initialMode(port));
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setName(port?.name || ""); setUnit(port?.unit || UNITS[0]); }, [port]);
+  useEffect(() => {
+    setName(port?.name || "");
+    setUnit(port?.unit || UNITS[0]);
+    setMode(initialMode(port));
+  }, [port]);
 
   if (!port) return (
     <div className="port-empty">
@@ -25,7 +35,7 @@ export default function PortConfigPanel({ port, caps, onSave }) {
   async function save() {
     setBusy(true);
     try {
-      await onSave(port.port, { name, unit });
+      await onSave(port.port, { name, unit, mode });
     } finally {
       setBusy(false);
     }
@@ -43,7 +53,19 @@ export default function PortConfigPanel({ port, caps, onSave }) {
           : <span className="badge badge-warn"><Circle size={14} /> non enregistré</span>}
       </div>
 
-      <span className="chip">{port.mode || "IO-Link"}</span>
+      <span className="chip">mode actuel : {port.mode || "IO-Link"}</span>
+
+      <label className="field field-unit">
+        <span>Mode du port</span>
+        <select value={mode} onChange={(e) => setMode(e.target.value)}>
+          {MODES.map((m) => <option key={m}>{m}</option>)}
+        </select>
+      </label>
+      {!caps.can_write_mode && (
+        <p className="field-note">
+          Le mode n'est pas modifiable sur l'appareil pour cette marque.
+        </p>
+      )}
 
       <label className="field">
         <span>Nom du port</span>

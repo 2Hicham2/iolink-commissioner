@@ -42,7 +42,8 @@ class PortService:
         return {"driver": m.driver, "capabilities": driver.capabilities(),
                 "ports": ports}
 
-    def set_port(self, mac: str, port: int, name: str, unit: str) -> dict:
+    def set_port(self, mac: str, port: int, name: str, unit: str,
+                 mode: str = "") -> dict:
         m = self._master(mac)
         driver = self._lookup(m.driver)
         caps = driver.capabilities()
@@ -51,6 +52,10 @@ class PortService:
         if unit and caps.get("can_write_unit"):
             driver.write_port_unit(m.ip, port, unit)
             unit_written = True
+        mode_written = False
+        if mode and caps.get("can_write_mode"):
+            driver.write_port_mode(m.ip, port, mode)
+            mode_written = True
         live = {p.port: p for p in driver.read_ports(m.ip)}
         got = live.get(port)
         if got is None or got.name != name:
@@ -59,6 +64,6 @@ class PortService:
         self._inv.upsert_port(Port(
             master_mac=mac, port=port,
             connected_device=existing.connected_device if existing else "",
-            mode=existing.mode if existing else "",
+            mode=mode or (existing.mode if existing else ""),
             name=name, unit=unit, name_written=True, unit_written=unit_written))
-        return {"ok": True, "unit_written": unit_written}
+        return {"ok": True, "unit_written": unit_written, "mode_written": mode_written}

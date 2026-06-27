@@ -3,6 +3,10 @@ from typing import List, Optional
 
 from iolink.models import PortInfo
 
+# ifm IoT-core port mode numeric values
+_MODE_TO_INT = {"Disabled": 0, "DI": 1, "DO": 2, "IO-Link": 3}
+_INT_TO_MODE = {v: k for k, v in _MODE_TO_INT.items()}
+
 
 class IfmDriver:
     """Thin wrapper over the ifm IoT-core JSON-RPC API."""
@@ -25,7 +29,7 @@ class IfmDriver:
             return r.json()
 
     def capabilities(self) -> dict:
-        return {"can_write_name": True, "can_write_unit": False}
+        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}
 
     def probe(self, ip: str) -> Optional[int]:
         try:
@@ -56,9 +60,12 @@ class IfmDriver:
                 tag = bytes.fromhex(hexv).decode("utf-8") if hexv else ""
             except ValueError:
                 tag = ""
+            try:
+                mode_label = _INT_TO_MODE.get(int(mode), str(mode))
+            except (TypeError, ValueError):
+                mode_label = str(mode)
             ports.append(PortInfo(port=i, connected_device=name_dev,
-                                  mode="IO-Link" if name_dev else str(mode),
-                                  name=tag))
+                                  mode=mode_label, name=tag))
         return ports
 
     def write_port_name(self, ip: str, port: int, name: str) -> None:
@@ -71,3 +78,10 @@ class IfmDriver:
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         raise NotImplementedError("ifm unit derives from IODD; not writable")
+
+    def write_port_mode(self, ip: str, port: int, mode: str) -> None:
+        value = _MODE_TO_INT.get(mode)
+        if value is None:
+            raise ValueError(f"unknown port mode: {mode}")
+        self._req(ip, f"/iolinkmaster/port[{port}]/mode/setdata",
+                  data={"value": value})

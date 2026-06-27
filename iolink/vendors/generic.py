@@ -22,7 +22,7 @@ class GenericDriver:
             return r
 
     def capabilities(self) -> dict:
-        return {"can_write_name": True, "can_write_unit": False}
+        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}
 
     def probe(self, ip: str) -> Optional[int]:
         try:
@@ -47,3 +47,6 @@ class GenericDriver:
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         raise NotImplementedError("generic driver cannot write unit")
+
+    def write_port_mode(self, ip: str, port: int, mode: str) -> None:
+        self._do("put", f"http://{ip}/iolink/ports/{port}/mode", json={"mode": mode})

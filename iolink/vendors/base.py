@@ -18,3 +18,6 @@ class VendorDriver(Protocol):
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         ...
+
+    def write_port_mode(self, ip: str, port: int, mode: str) -> None:
+        ...

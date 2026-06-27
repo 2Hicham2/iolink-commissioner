@@ -64,16 +64,21 @@ class FakeDiscovery:
 class FakeVendor:
     def __init__(self):
         self._names = {}
+        self._modes = {}
 
     def capabilities(self):
-        return {"can_write_name": True, "can_write_unit": False}
+        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}
 
     def read_ports(self, ip):
         n = PORTS_BY_IP.get(ip, 8)
         devs = {1: "TA2105 température", 2: "PN7070 pression"}
-        return [PortInfo(port=i, connected_device=devs.get(i, ""),
-                         mode="IO-Link" if i in devs else "disabled",
-                         name=self._names.get((ip, i), "")) for i in range(1, n + 1)]
+        return [PortInfo(
+            port=i, connected_device=devs.get(i, ""),
+            mode=self._modes.get((ip, i), "IO-Link" if i in devs else "Disabled"),
+            name=self._names.get((ip, i), "")) for i in range(1, n + 1)]
+
+    def write_port_mode(self, ip, port, mode):
+        self._modes[(ip, port)] = mode
 
     def write_port_name(self, ip, port, name):
         self._names[(ip, port)] = name

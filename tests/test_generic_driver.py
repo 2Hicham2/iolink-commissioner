@@ -9,7 +9,8 @@ def make_client(handler):
 
 def test_capabilities():
     d = GenericDriver()
-    assert d.capabilities() == {"can_write_name": True, "can_write_unit": False}
+    assert d.capabilities() == {"can_write_name": True, "can_write_unit": False,
+                                "can_write_mode": True}
 
 
 def test_read_ports():
@@ -46,3 +47,15 @@ def test_write_port_unit_not_supported():
         assert False, "expected NotImplementedError"
     except NotImplementedError:
         pass
+
+
+def test_write_port_mode():
+    seen = {}
+    def handler(req):
+        seen["path"] = req.url.path
+        seen["body"] = req.read().decode()
+        return httpx.Response(200, json={"ok": True})
+    d = GenericDriver(client=make_client(handler))
+    d.write_port_mode("192.168.1.11", 3, "DI")
+    assert seen["path"] == "/iolink/ports/3/mode"
+    assert "DI" in seen["body"]

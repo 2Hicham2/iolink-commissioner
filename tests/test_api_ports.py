@@ -18,12 +18,15 @@ class FakeDriver:
 class FakeVendor:
     def __init__(self):
         self._names = {}
-    def capabilities(self): return {"can_write_name": True, "can_write_unit": False}
+        self.modes = []
+    def capabilities(self):
+        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}
     def read_ports(self, ip):
         return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link",
                          name=self._names.get(1, ""))]
     def write_port_name(self, ip, port, name): self._names[port] = name
     def write_port_unit(self, ip, port, unit): raise NotImplementedError
+    def write_port_mode(self, ip, port, mode): self.modes.append((port, mode))
 
 
 def _client(tmp_path):
@@ -51,6 +54,15 @@ def test_set_port(tmp_path):
     r = c.post("/api/masters/00:02:01:00:00:01/ports/1",
                json={"name": "Conveyor temp", "unit": "°C"})
     assert r.status_code == 200 and r.json()["unit_written"] is False
+
+
+def test_set_port_mode(tmp_path):
+    c = _client(tmp_path)
+    c.post("/api/scan")
+    c.get("/api/masters/00:02:01:00:00:01/ports")
+    r = c.post("/api/masters/00:02:01:00:00:01/ports/1",
+               json={"name": "Conveyor temp", "mode": "DI"})
+    assert r.status_code == 200 and r.json()["mode_written"] is True
 
 
 def test_get_ports_no_ip_returns_409(tmp_path):
