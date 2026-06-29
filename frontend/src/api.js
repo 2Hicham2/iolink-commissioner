@@ -1,3 +1,5 @@
+import { mockApi } from "./mockApi.js";
+
 async function j(path, opts) {
   const res = await fetch(path, opts);
   let body = null;
@@ -7,7 +9,7 @@ async function j(path, opts) {
 
 const post = (p, b) => j(p, b ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) } : { method: "POST" });
 
-export const api = {
+const realApi = {
   config: () => j("/api/config"),
   scan: () => post("/api/scan"),
   masters: () => j("/api/masters"),
@@ -18,3 +20,6 @@ export const api = {
   setLocation: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/location`, body),
   locations: () => j("/api/locations"),
 };
+
+// Built with VITE_MOCK=1 (the GitHub Pages demo) -> use the in-memory mock backend.
+export const api = import.meta.env.VITE_MOCK === "1" ? mockApi : realApi;
