@@ -1,8 +1,6 @@
 import { useState, useEffect } from "react";
 import { CircleCheck, Circle, PlugZap, MousePointerClick, Save } from "lucide-react";
-
-const UNITS = ["°C", "°F", "bar", "kPa", "%", "mm", "A", "V", "rpm", "l/min", "count"];
-const MODES = ["IO-Link", "DI", "DO", "Disabled"];
+import { UNITS, MODES } from "../constants.js";
 
 function initialMode(port) {
   return MODES.includes(port?.mode) ? port.mode : MODES[0];
