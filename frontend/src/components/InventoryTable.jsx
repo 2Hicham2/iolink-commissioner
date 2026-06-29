@@ -11,7 +11,7 @@ export default function InventoryTable({ masters, onEditIp, onBlink, onPorts, on
     <section className="card">
       <table>
         <thead><tr>
-          <th></th><th>maître</th><th>modèle</th><th>machine</th><th>ip</th><th>ports</th>
+          <th></th><th>maître</th><th>modèle</th><th>ip</th><th>ports</th>
           <th className="actions">actions</th>
         </tr></thead>
         <tbody>
@@ -28,7 +28,7 @@ export default function InventoryTable({ masters, onEditIp, onBlink, onPorts, on
 function ReactGroup({ g, rows, conflicts, onEditIp, onBlink, onPorts, onAssign }) {
   return (
     <>
-      <tr className="group-row"><td colSpan="7">{g}</td></tr>
+      <tr className="group-row"><td colSpan="6">{g}</td></tr>
       {rows.map((m) => {
         const conf = m.ip && conflicts.has(m.ip);
         return (
@@ -42,7 +42,6 @@ function ReactGroup({ g, rows, conflicts, onEditIp, onBlink, onPorts, onAssign }
             <td><div className="master-name">{m.name || m.mac}</div>
               <div className="master-mac mono">{m.mac}</div></td>
             <td>{((m.brand || "") + " " + (m.model || "")).trim() || "—"}</td>
-            <td>{m.machine || "—"}</td>
             <td className={"mono " + (conf ? "ip-conflict" : "")}>{m.ip || "—"}{conf ? " ⚠" : ""}</td>
             <td>{m.port_count || "—"}</td>
             <td className="actions">
