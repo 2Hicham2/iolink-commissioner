@@ -37,6 +37,17 @@ class Inventory:
             f'PRIMARY KEY ("master_mac", "port"))'
         )
         self._conn.commit()
+        existing_pcols = {row[1] for row in
+                          self._conn.execute('PRAGMA table_info(ports)')}
+        for c in _PORT_COLS:
+            if c not in existing_pcols:
+                coltype = ("INTEGER" if c in
+                           ("port", "name_written", "unit_written",
+                            "invert", "debounce_ms", "hold_time_ms", "phys_port")
+                           else "TEXT")
+                self._conn.execute(
+                    f'ALTER TABLE ports ADD COLUMN "{c}" {coltype}')
+        self._conn.commit()
 
     def upsert(self, m: Master) -> None:
         d = asdict(m)
@@ -69,6 +80,7 @@ class Inventory:
         d = asdict(p)
         d["name_written"] = 1 if p.name_written else 0
         d["unit_written"] = 1 if p.unit_written else 0
+        d["invert"] = None if p.invert is None else (1 if p.invert else 0)
         placeholders = ", ".join("?" for _ in _PORT_COLS)
         cols = ", ".join(f'"{c}"' for c in _PORT_COLS)
         updates = ", ".join(f'"{c}"=excluded."{c}"' for c in _PORT_COLS
@@ -91,6 +103,12 @@ class Inventory:
             d["port"] = int(d["port"])
             d["name_written"] = bool(d["name_written"])
             d["unit_written"] = bool(d["unit_written"])
+            d["invert"] = None if d["invert"] is None else bool(d["invert"])
+            for c in ("debounce_ms", "hold_time_ms", "phys_port"):
+                d[c] = None if d[c] is None else int(d[c])
+            for c in ("value", "pin"):
+                if d.get(c) is None:
+                    d[c] = ""
             out.append(Port(**d))
         return out
 
@@ -118,4 +136,6 @@ class Inventory:
         for c in ("line", "machine", "name", "ip", "netmask", "gateway"):
             if d.get(c) is None:
                 d[c] = ""
+        if d.get("kind") in (None, ""):
+            d["kind"] = "iolink_master"
         return Master(**d)

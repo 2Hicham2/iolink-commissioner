@@ -23,3 +23,12 @@ def test_list_ports_scoped_to_master(tmp_path):
     inv.upsert_port(Port(master_mac="AA:01", port=1))
     inv.upsert_port(Port(master_mac="BB:02", port=1))
     assert len(inv.list_ports("AA:01")) == 1
+
+
+def test_ports_table_stores_di_fields(tmp_path):
+    from iolink.inventory import Inventory
+    inv = Inventory(str(tmp_path / "t.db"))
+    inv.upsert_port(Port(master_mac="aa", port=3, pin="pin4", phys_port=2,
+                         value="High", invert=True, debounce_ms=10))
+    got = {p.port: p for p in inv.list_ports("aa")}[3]
+    assert got.invert is True and got.debounce_ms == 10 and got.pin == "pin4"
