@@ -50,3 +50,15 @@ def test_known_port_counts_present():
         e = cat.match_type_string(ts)
         counts[ts] = e.port_count if e else None
     assert counts == {"AL1320": 4, "AL1350": 8, "BNI0006": 6, "TBEN-L16": 16}
+
+
+def test_al4042_classifies_as_remote_io():
+    from iolink.catalog import Catalog
+    from iolink.classifier import classify
+    from iolink.models import RawDevice
+    cat = Catalog.load_default()
+    dev = RawDevice(mac="00:02:01:70:15:5b", type_string="AL4042",
+                    vendor_id=None, device_id=None)
+    c = classify(dev, cat)
+    assert c.brand == "ifm" and c.driver == "ifm_io" and c.kind == "remote_io"
+    assert c.port_count == 8
