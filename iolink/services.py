@@ -7,7 +7,7 @@ from iolink.discovery.aggregator import aggregate
 from iolink.discovery.base import DiscoveryDriver
 from iolink.inventory import Inventory
 from iolink.ipvalidation import validate_ip
-from iolink.models import Classification, Master
+from iolink.models import Classification, Master, RawDevice
 
 
 class IpWriteError(Exception):
@@ -66,3 +66,44 @@ class IpService:
 
     def blink(self, mac: str) -> None:
         self._driver.blink(mac)
+
+
+class AddByIpError(Exception):
+    def __init__(self, status: str):
+        super().__init__(status)
+        self.status = status
+
+
+class AddByIpService:
+    """Identify a device by IP over its management API and store it,
+    for devices that don't answer DCP (remote-IO modules, some masters)."""
+
+    def __init__(self, catalog: Catalog, inventory: Inventory, drivers: list):
+        self._catalog = catalog
+        self._inv = inventory
+        self._drivers = drivers
+
+    def add(self, ip: str) -> Master:
+        info = None
+        for drv in self._drivers:
+            try:
+                info = drv.identify(ip)
+                break
+            except Exception:
+                continue
+        if info is None:
+            raise AddByIpError("unreachable")
+
+        dev = RawDevice(mac=info["mac"], ip=ip,
+                        type_string=info.get("type_string", ""),
+                        source="add_by_ip")
+        c = classify(dev, self._catalog)
+        if c.classification == Classification.UNKNOWN:
+            raise AddByIpError("unrecognized")
+        now = datetime.now(timezone.utc).isoformat()
+        m = Master(mac=dev.mac, classification=c.classification.value,
+                   brand=c.brand, model=c.model, driver=c.driver,
+                   kind=c.kind, ip=ip, port_count=c.port_count or 0,
+                   online=True, last_seen=now)
+        self._inv.upsert(m)
+        return m

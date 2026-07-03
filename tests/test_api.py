@@ -65,3 +65,15 @@ def test_blink_endpoint(tmp_path):
 def test_config_endpoint(tmp_path):
     client, _ = _client(tmp_path)
     assert client.get("/api/config").json() == {"edge_subnet": "192.168.1.0/24"}
+
+
+class _FakeUnreachableIfmIo:
+    def identify(self, ip):
+        raise Exception("timeout")
+
+
+def test_add_by_ip_endpoint_422_on_unreachable(tmp_path, monkeypatch):
+    monkeypatch.setattr("iolink.api.IfmIoDriver", _FakeUnreachableIfmIo)
+    client, _ = _client(tmp_path)
+    r = client.post("/api/masters/add", json={"ip": "10.255.255.1"})
+    assert r.status_code == 422

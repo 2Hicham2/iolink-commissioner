@@ -6,7 +6,9 @@ from pydantic import BaseModel
 from iolink.catalog import Catalog
 from iolink.inventory import Inventory
 from iolink.ports import PortService, PortError
-from iolink.services import DiscoveryService, IpService, IpWriteError
+from iolink.services import (AddByIpError, AddByIpService, DiscoveryService,
+                             IpService, IpWriteError)
+from iolink.vendors.ifm_io import IfmIoDriver
 from iolink.vendors.registry import get_driver
 
 
@@ -15,6 +17,10 @@ class IpRequest(BaseModel):
     netmask: str = "255.255.255.0"
     gateway: str = ""
     permanent: bool = True
+
+
+class AddByIpRequest(BaseModel):
+    ip: str
 
 
 class PortRequest(BaseModel):
@@ -35,6 +41,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver)
     discovery = DiscoveryService(driver, catalog, inv)
     ip_svc = IpService(driver, inv, edge_subnet)
     port_svc = PortService(inv, driver_lookup)
+    add_svc = AddByIpService(catalog, inv, drivers=[IfmIoDriver()])
 
     @app.get("/api/config")
     def config():
@@ -55,6 +62,14 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver)
         except IpWriteError as e:
             raise HTTPException(status_code=409, detail=e.status)
         return {"ok": True}
+
+    @app.post("/api/masters/add")
+    def add_by_ip(body: AddByIpRequest):
+        try:
+            m = add_svc.add(body.ip)
+        except AddByIpError as e:
+            raise HTTPException(status_code=422, detail=e.status)
+        return asdict(m)
 
     @app.post("/api/masters/{mac}/blink")
     def blink(mac: str):
