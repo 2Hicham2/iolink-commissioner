@@ -1,8 +1,11 @@
 from iolink.vendors.generic import GenericDriver
 from iolink.vendors.ifm import IfmDriver
+from iolink.vendors.ifm_io import IfmIoDriver
 
 
 def get_driver(name):
     if name == "ifm":
         return IfmDriver()
+    if name == "ifm_io":
+        return IfmIoDriver()
     return GenericDriver()
