@@ -40,6 +40,7 @@ class CatalogEntry:
     type_pattern: Optional[str] = None
     mgmt_endpoint: Optional[str] = None
     source: str = "bundled"
+    kind: str = "iolink_master"
 
 
 @dataclass
@@ -51,6 +52,7 @@ class ClassifiedDevice:
     model: Optional[str] = None
     port_count: Optional[int] = None
     driver: Optional[str] = None
+    kind: str = "iolink_master"
 
 
 @dataclass
@@ -67,6 +69,7 @@ class Master:
     port_count: int = 0
     line: str = ""
     machine: str = ""
+    kind: str = "iolink_master"
     online: bool = True
     last_seen: str = ""
 
@@ -78,6 +81,13 @@ class PortInfo:
     mode: str = ""
     name: str = ""
     unit: str = ""
+    value: str = ""
+    invert: Optional[bool] = None
+    debounce_ms: Optional[int] = None
+    hold_time_ms: Optional[int] = None
+    hold_level: Optional[str] = None
+    pin: str = ""
+    phys_port: Optional[int] = None
 
 
 @dataclass
@@ -88,5 +98,12 @@ class Port:
     mode: str = ""
     name: str = ""
     unit: str = ""
+    value: str = ""
+    invert: Optional[bool] = None
+    debounce_ms: Optional[int] = None
+    hold_time_ms: Optional[int] = None
+    hold_level: Optional[str] = None
+    pin: str = ""
+    phys_port: Optional[int] = None
     name_written: bool = False
     unit_written: bool = False
