@@ -45,3 +45,36 @@ class IfmIoDriver:
         mac = self._req(ip, "/fieldbussetup/network/macaddress/getdata")["data"]["value"]
         return {"mac": mac, "product_code": product, "vendor": vendor,
                 "type_string": product, "port_count": self._port_count(ip)}
+
+    _PINS = ("pin4", "pin2")
+
+    @staticmethod
+    def _channel(phys: int, pin: str) -> int:
+        return (phys - 1) * 2 + (1 if pin == "pin4" else 2)
+
+    @staticmethod
+    def _phys_pin(channel: int):
+        phys = (channel - 1) // 2 + 1
+        pin = "pin4" if (channel - 1) % 2 == 0 else "pin2"
+        return phys, pin
+
+    def _get(self, ip, phys, pin, leaf):
+        return self._req(ip, f"/io/port[{phys}]/{pin}/{leaf}/getdata")["data"]["value"]
+
+    def read_ports(self, ip: str) -> List[PortInfo]:
+        n = self._port_count(ip)
+        out = []
+        for phys in range(1, n + 1):
+            for pin in self._PINS:
+                di = self._get(ip, phys, pin, "digital_input")
+                inv = self._get(ip, phys, pin, "invert")
+                deb = self._get(ip, phys, pin, "debounce_time")
+                ht = self._get(ip, phys, pin, "hold_time")
+                hl = self._get(ip, phys, pin, "hold_level")
+                out.append(PortInfo(
+                    port=self._channel(phys, pin), phys_port=phys, pin=pin,
+                    value="High" if int(di) == 1 else "Low",
+                    invert=bool(int(inv)), debounce_ms=int(deb),
+                    hold_time_ms=int(ht),
+                    hold_level="high" if int(hl) == 1 else "low"))
+        return out

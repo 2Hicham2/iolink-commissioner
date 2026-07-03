@@ -30,3 +30,26 @@ def test_identify_returns_mac_and_product():
 def test_probe_counts_ports():
     d = IfmIoDriver(client=make_client(_base_handler))
     assert d.probe("192.168.1.250") == 8
+
+def test_read_ports_builds_16_channels_with_live_value():
+    def handler(req):
+        body = json.loads(req.read()); adr = body["adr"]
+        if "digital_input/getdata" in adr:
+            val = 1 if "port[1]/pin4" in adr else 0
+            return httpx.Response(200, json={"code": 200, "data": {"value": val}})
+        if adr.endswith("/invert/getdata"):
+            return httpx.Response(200, json={"code": 200, "data": {"value": 0}})
+        if adr.endswith("/debounce_time/getdata"):
+            return httpx.Response(200, json={"code": 200, "data": {"value": 3}})
+        if adr.endswith("/hold_time/getdata"):
+            return httpx.Response(200, json={"code": 200, "data": {"value": 0}})
+        if adr.endswith("/hold_level/getdata"):
+            return httpx.Response(200, json={"code": 200, "data": {"value": 0}})
+        return _base_handler(req)
+    d = IfmIoDriver(client=make_client(handler))
+    ports = d.read_ports("192.168.1.250")
+    assert [p.port for p in ports] == list(range(1, 17))
+    assert ports[0].pin == "pin4" and ports[0].phys_port == 1
+    assert ports[0].value == "High"
+    assert ports[1].pin == "pin2" and ports[1].value == "Low"
+    assert ports[0].debounce_ms == 3
