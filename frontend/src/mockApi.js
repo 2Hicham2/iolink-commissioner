@@ -86,4 +86,16 @@ export const mockApi = {
     m.line = body.line || "";
     return ok({ ok: true });
   },
+
+  addMasterByIp: async (ip) => {
+    if (masters.some((m) => m.ip === ip)) return err(422, "duplicate");
+    const m = {
+      mac: `00:11:22:00:00:${(masters.length + 1).toString(16).padStart(2, "0").toUpperCase()}`,
+      classification: "remote_io", brand: "ifm", model: "AL4042", driver: "ifm_io",
+      ip, netmask: "255.255.255.0", gateway: "", name: `remote-io-${masters.length + 1}`,
+      port_count: 4, line: "", machine: "", online: true, last_seen: "",
+    };
+    masters.push(m);
+    return ok(m);
+  },
 };

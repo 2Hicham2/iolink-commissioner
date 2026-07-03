@@ -5,6 +5,7 @@ import ScanBar from "./components/ScanBar.jsx";
 import MetricsRow from "./components/MetricsRow.jsx";
 import InventoryTable from "./components/InventoryTable.jsx";
 import EditIpModal from "./components/EditIpModal.jsx";
+import AddByIpModal from "./components/AddByIpModal.jsx";
 import AssignModal from "./components/AssignModal.jsx";
 import Toast from "./components/Toast.jsx";
 import ConnectorView from "./components/ConnectorView.jsx";
@@ -15,6 +16,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [toast, setToast] = useState("");
   const [editing, setEditing] = useState(null);
+  const [addingByIp, setAddingByIp] = useState(false);
   const [viewing, setViewing] = useState(null);
   const [assigning, setAssigning] = useState(null);
   const [locations, setLocations] = useState({ lines: [], machines: [] });
@@ -60,10 +62,19 @@ export default function App() {
       flash("Erreur : " + fr);
     }
   }
+  async function addByIp(ip) {
+    const r = await api.addMasterByIp(ip);
+    if (r.ok) { setAddingByIp(false); flash("Appareil ajouté"); await load(); }
+    else {
+      const fr = { unreachable: "appareil injoignable", unrecognized: "appareil non reconnu",
+        duplicate: "déjà présent" }[r.body?.detail] || r.body?.detail || "échec";
+      flash("Erreur : " + fr);
+    }
+  }
 
   return (
     <div className="wrap">
-      <ScanBar subnet={subnet} scanning={scanning} onScan={scan} />
+      <ScanBar subnet={subnet} scanning={scanning} onScan={scan} onAddByIp={() => setAddingByIp(true)} />
       <MetricsRow masters={masters} />
       {viewing ? (
         <ConnectorView master={viewing} onBack={() => setViewing(null)} flash={flash} />
@@ -81,6 +92,7 @@ export default function App() {
       )}
       {editing && <EditIpModal master={editing} masters={masters} subnet={subnet}
         onClose={() => setEditing(null)} onApply={applyIp} />}
+      <AddByIpModal open={addingByIp} onClose={() => setAddingByIp(false)} onSubmit={addByIp} />
       {assigning && <AssignModal master={assigning} locations={locations}
         onClose={() => setAssigning(null)} onSave={saveLocation} />}
       <Toast msg={toast} />

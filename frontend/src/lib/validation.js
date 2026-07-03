@@ -31,3 +31,7 @@ export function statusOf(m, conflicts) {
   if (m.ip && conflicts.has(m.ip)) return "danger";
   return "ok";
 }
+
+export function isValidIp(s) {
+  return ipToInt(s) !== null;
+}

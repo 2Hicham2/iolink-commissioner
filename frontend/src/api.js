@@ -19,6 +19,7 @@ const realApi = {
   setPort: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}`, body),
   setLocation: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/location`, body),
   locations: () => j("/api/locations"),
+  addMasterByIp: (ip) => post("/api/masters/add", { ip }),
 };
 
 // Built with VITE_MOCK=1 (the GitHub Pages demo) -> use the in-memory mock backend.

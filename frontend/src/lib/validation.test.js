@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ipToInt, inSubnet, conflictIps, statusOf } from "./validation.js";
+import { ipToInt, inSubnet, conflictIps, statusOf, isValidIp } from "./validation.js";
 
 describe("validation", () => {
   it("parses valid ip and rejects bad", () => {
@@ -21,5 +21,15 @@ describe("validation", () => {
     expect(statusOf({ online: true, ip: "1.1.1.1" }, set)).toBe("danger");
     expect(statusOf({ online: true, ip: "2.2.2.2" }, set)).toBe("ok");
     expect(statusOf({ online: false, ip: "" }, set)).toBe("off");
+  });
+  it("validates ipv4 dotted-quad format", () => {
+    expect(isValidIp("192.168.1.1")).toBe(true);
+    expect(isValidIp("0.0.0.0")).toBe(true);
+    expect(isValidIp("255.255.255.255")).toBe(true);
+    expect(isValidIp("999.1.1.1")).toBe(false);
+    expect(isValidIp("1.2.3")).toBe(false);
+    expect(isValidIp("1.2.3.4.5")).toBe(false);
+    expect(isValidIp("nope")).toBe(false);
+    expect(isValidIp("")).toBe(false);
   });
 });
