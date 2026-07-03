@@ -15,18 +15,8 @@ class IfmDriver:
         self._client = client
 
     def _req(self, ip: str, adr: str, data=None) -> dict:
-        body = {"code": "request", "cid": -1, "adr": adr}
-        if data is not None:
-            body["data"] = data
-        if self._client is not None:
-            r = self._client.post(f"http://{ip}/", json=body)
-            r.raise_for_status()
-            return r.json()
-        import httpx
-        with httpx.Client(timeout=5) as c:
-            r = c.post(f"http://{ip}/", json=body)
-            r.raise_for_status()
-            return r.json()
+        from iolink.vendors.base import iot_request
+        return iot_request(ip, adr, data=data, client=self._client)
 
     def capabilities(self) -> dict:
         return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}

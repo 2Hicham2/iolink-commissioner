@@ -21,3 +21,33 @@ class VendorDriver(Protocol):
 
     def write_port_mode(self, ip: str, port: int, mode: str) -> None:
         ...
+
+
+class DriverError(Exception):
+    def __init__(self, status: str):
+        super().__init__(status)
+        self.status = status
+
+
+def iot_request(ip: str, adr: str, data=None, client=None, timeout: int = 5) -> dict:
+    """POST one ifm IoT-Core JSON-RPC request. Raises DriverError on an
+    explicit non-200 JSON code (mocks without a code field are treated as ok)."""
+    body = {"code": "request", "cid": -1, "adr": adr}
+    if data is not None:
+        body["data"] = data
+
+    def _do(c):
+        r = c.post(f"http://{ip}/", json=body)
+        r.raise_for_status()
+        return r.json()
+
+    if client is not None:
+        res = _do(client)
+    else:
+        import httpx
+        with httpx.Client(timeout=timeout) as c:
+            res = _do(c)
+    code = res.get("code")
+    if code is not None and code != 200:
+        raise DriverError(f"iot_{code}")
+    return res
