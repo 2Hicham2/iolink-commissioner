@@ -62,3 +62,24 @@ def test_set_ip_rejects_used_address(tmp_path):
         assert False, "expected IpWriteError"
     except IpWriteError as e:
         assert e.status == "used"
+
+
+def test_set_ip_remote_io_uses_driver_ip(tmp_path):
+    from iolink.inventory import Inventory
+    from iolink.services import IpService
+    from iolink.models import Master
+    inv = Inventory(str(tmp_path / "t.db"))
+    inv.upsert(Master(mac="aa", classification="likely_master",
+                      driver="ifm_io", kind="remote_io", ip="192.168.1.250"))
+    calls = {}
+    class FakeIo:
+        def set_ip(self, ip, new_ip, netmask, gateway, permanent=True):
+            calls["args"] = (ip, new_ip, netmask)
+        def identify(self, ip):
+            return {"mac": "aa", "product_code": "AL4042", "vendor": "ifm",
+                    "type_string": "AL4042", "port_count": 8}
+    svc = IpService(driver=None, inventory=inv, edge_subnet="192.168.1.0/24",
+                    io_driver_lookup=lambda name: FakeIo())
+    svc.set_ip("aa", "192.168.1.61", "255.255.255.0", "", True)
+    assert calls["args"] == ("192.168.1.250", "192.168.1.61", "255.255.255.0")
+    assert inv.get("aa").ip == "192.168.1.61"

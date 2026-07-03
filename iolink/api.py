@@ -41,7 +41,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver)
     inv = Inventory(db_path)
     catalog = Catalog.load_default()
     discovery = DiscoveryService(driver, catalog, inv)
-    ip_svc = IpService(driver, inv, edge_subnet)
+    ip_svc = IpService(driver, inv, edge_subnet, io_driver_lookup=driver_lookup)
     port_svc = PortService(inv, driver_lookup)
     add_svc = AddByIpService(catalog, inv, drivers=[IfmIoDriver()])
 

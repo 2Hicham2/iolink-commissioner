@@ -46,20 +46,31 @@ class DiscoveryService:
 
 
 class IpService:
-    def __init__(self, driver: DiscoveryDriver, inventory: Inventory, edge_subnet: str):
+    def __init__(self, driver: DiscoveryDriver, inventory: Inventory, edge_subnet: str,
+                 io_driver_lookup=None):
         self._driver = driver
         self._inv = inventory
         self._subnet = edge_subnet
+        self._io_lookup = io_driver_lookup
 
     def set_ip(self, mac: str, ip: str, netmask: str, gateway: str,
                permanent: bool = True) -> None:
         check = validate_ip(ip, self._subnet, self._inv.used_ips(exclude_mac=mac))
         if not check.ok:
             raise IpWriteError(check.status)
-        self._driver.set_ip(mac, ip, netmask, gateway, permanent)
-        if not any(d.mac == mac and d.ip == ip for d in self._driver.identify_all()):
-            raise IpWriteError("verify_failed")
         m = self._inv.get(mac)
+        if m and m.kind == "remote_io" and self._io_lookup is not None:
+            drv = self._io_lookup(m.driver)
+            drv.set_ip(m.ip, ip, netmask, gateway, permanent)
+            try:
+                drv.identify(ip)  # verify reachable at new IP
+            except Exception:
+                raise IpWriteError("verify_failed")
+        else:
+            self._driver.set_ip(mac, ip, netmask, gateway, permanent)
+            if not any(d.mac == mac and d.ip == ip
+                       for d in self._driver.identify_all()):
+                raise IpWriteError("verify_failed")
         if m:
             m.ip, m.netmask, m.gateway = ip, netmask, gateway
             self._inv.upsert(m)
