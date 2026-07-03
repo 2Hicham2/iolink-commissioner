@@ -32,3 +32,12 @@ def test_ports_table_stores_di_fields(tmp_path):
                          value="High", invert=True, debounce_ms=10))
     got = {p.port: p for p in inv.list_ports("aa")}[3]
     assert got.invert is True and got.debounce_ms == 10 and got.pin == "pin4"
+
+
+def test_invert_false_round_trips_as_false(tmp_path):
+    from iolink.inventory import Inventory
+    from iolink.models import Port
+    inv = Inventory(str(tmp_path / "t2.db"))
+    inv.upsert_port(Port(master_mac="bb", port=1, invert=False))
+    got = {p.port: p for p in inv.list_ports("bb")}[1]
+    assert got.invert is False

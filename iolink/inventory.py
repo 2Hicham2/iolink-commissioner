@@ -6,6 +6,8 @@ from iolink.models import Master, Port
 
 _COLS = [f.name for f in fields(Master)]
 _PORT_COLS = [f.name for f in fields(Port)]
+_PORT_INT_COLS = ("port", "name_written", "unit_written",
+                  "invert", "debounce_ms", "hold_time_ms", "phys_port")
 
 
 class Inventory:
@@ -29,8 +31,8 @@ class Inventory:
                     f'ALTER TABLE masters ADD COLUMN "{c}" {coltype}')
         self._conn.commit()
         pcols = ", ".join(
-            f'"{c}" INTEGER' if c in ("port", "name_written", "unit_written")
-            else f'"{c}" TEXT' for c in _PORT_COLS
+            f'"{c}" INTEGER' if c in _PORT_INT_COLS else f'"{c}" TEXT'
+            for c in _PORT_COLS
         )
         self._conn.execute(
             f'CREATE TABLE IF NOT EXISTS ports ({pcols}, '
@@ -41,10 +43,7 @@ class Inventory:
                           self._conn.execute('PRAGMA table_info(ports)')}
         for c in _PORT_COLS:
             if c not in existing_pcols:
-                coltype = ("INTEGER" if c in
-                           ("port", "name_written", "unit_written",
-                            "invert", "debounce_ms", "hold_time_ms", "phys_port")
-                           else "TEXT")
+                coltype = "INTEGER" if c in _PORT_INT_COLS else "TEXT"
                 self._conn.execute(
                     f'ALTER TABLE ports ADD COLUMN "{c}" {coltype}')
         self._conn.commit()
