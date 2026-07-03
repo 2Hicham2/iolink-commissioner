@@ -70,3 +70,15 @@ def test_write_channel_invert_sets_correct_path():
     adr, data = seen[0]
     assert "/io/port[2]/pin4/invert/setdata" in adr
     assert data == {"newvalue": 1}
+
+def test_set_ip_writes_network_block():
+    seen = []
+    def handler(req):
+        body = json.loads(req.read()); adr = body["adr"]
+        seen.append(adr)
+        return httpx.Response(200, json={"code": 200, "data": {}})
+    d = IfmIoDriver(client=make_client(handler))
+    d.set_ip("192.168.1.250", "192.168.1.60", "255.255.255.0", "")
+    assert any(a.endswith("/network/ipaddress/setdata") for a in seen)
+    assert any(a.endswith("/network/subnetmask/setdata") for a in seen)
+    assert any(a.endswith("/network/setblock") for a in seen)

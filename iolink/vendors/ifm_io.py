@@ -109,3 +109,17 @@ class IfmIoDriver:
 
     def write_port_mode(self, ip: str, port: int, mode: str) -> None:
         raise NotImplementedError("remote_io ports have no IO-Link mode")
+
+    def set_ip(self, ip: str, new_ip: str, netmask: str = "255.255.255.0",
+               gateway: str = "", permanent: bool = True) -> None:
+        base = "/fieldbussetup/network"
+        self._req(ip, f"{base}/ipaddress/setdata", data={"newvalue": new_ip})
+        self._req(ip, f"{base}/subnetmask/setdata", data={"newvalue": netmask})
+        if gateway:
+            self._req(ip, f"{base}/ipdefaultgateway/setdata",
+                      data={"newvalue": gateway})
+        self._req(ip, f"{base}/setblock")
+
+    def blink(self, ip: str) -> None:
+        # No wink/identify service on this module.
+        return None
