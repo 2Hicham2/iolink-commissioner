@@ -78,3 +78,34 @@ class IfmIoDriver:
                     hold_time_ms=int(ht),
                     hold_level="high" if int(hl) == 1 else "low"))
         return out
+
+    _SETTABLE = {"invert": "invert", "debounce_ms": "debounce_time",
+                 "hold_time_ms": "hold_time", "hold_level": "hold_level"}
+
+    def _set(self, ip, phys, pin, leaf, value):
+        self._req(ip, f"/io/port[{phys}]/{pin}/{leaf}/setdata",
+                  data={"newvalue": value})
+
+    def write_channel(self, ip: str, channel: int, settings: dict) -> None:
+        phys, pin = self._phys_pin(channel)
+        for key, leaf in self._SETTABLE.items():
+            if key not in settings or settings[key] is None:
+                continue
+            v = settings[key]
+            if key == "invert":
+                v = 1 if v else 0
+            elif key == "hold_level":
+                v = 1 if str(v).lower() == "high" else 0
+            else:
+                v = int(v)
+            self._set(ip, phys, pin, leaf, v)
+
+    def write_port_name(self, ip: str, port: int, name: str) -> None:
+        # DI channels have no per-channel device tag; name is stored app-side.
+        return None
+
+    def write_port_unit(self, ip: str, port: int, unit: str) -> None:
+        raise NotImplementedError("remote_io channels have no engineering unit")
+
+    def write_port_mode(self, ip: str, port: int, mode: str) -> None:
+        raise NotImplementedError("remote_io ports have no IO-Link mode")

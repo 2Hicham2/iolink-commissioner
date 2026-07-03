@@ -53,3 +53,20 @@ def test_read_ports_builds_16_channels_with_live_value():
     assert ports[0].value == "High"
     assert ports[1].pin == "pin2" and ports[1].value == "Low"
     assert ports[0].debounce_ms == 3
+
+def test_write_channel_invert_sets_correct_path():
+    seen = []
+    def handler(req):
+        body = json.loads(req.read()); adr = body["adr"]
+        if adr.endswith("/setdata"):
+            seen.append((adr, body.get("data")))
+            return httpx.Response(200, json={"code": 200, "data": {}})
+        if adr.endswith("/invert/getdata"):
+            return httpx.Response(200, json={"code": 200, "data": {"value": 1}})
+        return _base_handler(req)
+    d = IfmIoDriver(client=make_client(handler))
+    # channel 3 = port2/pin4
+    d.write_channel("192.168.1.250", 3, {"invert": True})
+    adr, data = seen[0]
+    assert "/io/port[2]/pin4/invert/setdata" in adr
+    assert data == {"newvalue": 1}
