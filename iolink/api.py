@@ -8,6 +8,7 @@ from iolink.inventory import Inventory
 from iolink.ports import PortService, PortError
 from iolink.services import (AddByIpError, AddByIpService, DiscoveryService,
                              IpService, IpWriteError)
+from iolink.vendors.base import DriverError
 from iolink.vendors.ifm_io import IfmIoDriver
 from iolink.vendors.registry import get_driver
 
@@ -27,6 +28,7 @@ class PortRequest(BaseModel):
     name: str = ""
     unit: str = ""
     mode: str = ""
+    settings: dict | None = None
 
 
 class LocationRequest(BaseModel):
@@ -83,14 +85,18 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver)
         except PortError as e:
             code = 404 if e.status == "not_found" else 409
             raise HTTPException(status_code=code, detail=e.status)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
 
     @app.post("/api/masters/{mac}/ports/{port}")
     def set_port(mac: str, port: int, body: PortRequest):
         try:
-            return port_svc.set_port(mac, port, body.name, body.unit, body.mode)
+            return port_svc.set_port(mac, port, body.name, body.unit, body.mode, body.settings)
         except PortError as e:
             code = 404 if e.status == "not_found" else 409
             raise HTTPException(status_code=code, detail=e.status)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
 
     @app.post("/api/masters/{mac}/location")
     def set_location(mac: str, body: LocationRequest):

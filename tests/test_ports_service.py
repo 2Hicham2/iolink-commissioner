@@ -110,3 +110,50 @@ def test_set_port_verify_failed(tmp_path):
         assert False, "expected PortError"
     except PortError as e:
         assert e.status == "verify_failed"
+
+
+def test_set_port_remote_io_writes_channel(tmp_path):
+    from iolink.inventory import Inventory
+    from iolink.ports import PortService
+    from iolink.models import Master, PortInfo
+    inv = Inventory(str(tmp_path / "t.db"))
+    inv.upsert(Master(mac="aa", classification="likely_master",
+                      driver="ifm_io", kind="remote_io", ip="1.2.3.4", port_count=8))
+    calls = {}
+    class FakeIo:
+        def capabilities(self):
+            return {"kind": "remote_io", "can_write_name": True,
+                    "can_write_invert": True, "can_write_debounce": True,
+                    "can_write_hold": True}
+        def read_ports(self, ip):
+            return [PortInfo(port=3, pin="pin4", phys_port=2, value="Low", invert=True,
+                             debounce_ms=10)]
+        def write_channel(self, ip, ch, settings):
+            calls["ch"] = ch; calls["settings"] = settings
+        def write_port_name(self, ip, port, name):
+            calls["name"] = name
+    svc = PortService(inv, lambda name: FakeIo())
+    svc.set_port("aa", 3, name="Guard", unit="", mode="",
+                 settings={"invert": True, "debounce_ms": 10})
+    assert calls["ch"] == 3 and calls["settings"]["debounce_ms"] == 10
+    assert calls["name"] == "Guard"
+
+
+def test_read_ports_remote_io_returns_live_fields(tmp_path):
+    from iolink.inventory import Inventory
+    from iolink.ports import PortService
+    from iolink.models import Master, PortInfo
+    inv = Inventory(str(tmp_path / "t.db"))
+    inv.upsert(Master(mac="bb", classification="likely_master",
+                      driver="ifm_io", kind="remote_io", ip="1.2.3.4", port_count=8))
+    class FakeIo:
+        def capabilities(self):
+            return {"kind": "remote_io", "can_write_name": True}
+        def read_ports(self, ip):
+            return [PortInfo(port=1, pin="pin4", phys_port=1, value="High", invert=False,
+                             debounce_ms=5, hold_time_ms=0, hold_level="low")]
+    svc = PortService(inv, lambda name: FakeIo())
+    res = svc.read_ports("bb")
+    p0 = res["ports"][0]
+    assert p0["value"] == "High" and p0["invert"] is False and p0["pin"] == "pin4"
+    assert p0["debounce_ms"] == 5

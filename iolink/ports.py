@@ -36,17 +36,43 @@ class PortService:
                      name=s.name if s else pi.name,
                      unit=s.unit if s else pi.unit,
                      name_written=s.name_written if s else False,
-                     unit_written=s.unit_written if s else False)
+                     unit_written=s.unit_written if s else False,
+                     value=pi.value, invert=pi.invert, debounce_ms=pi.debounce_ms,
+                     hold_time_ms=pi.hold_time_ms, hold_level=pi.hold_level,
+                     pin=pi.pin, phys_port=pi.phys_port)
             self._inv.upsert_port(p)
             ports.append(asdict(p))
         return {"driver": m.driver, "capabilities": driver.capabilities(),
                 "ports": ports}
 
     def set_port(self, mac: str, port: int, name: str, unit: str,
-                 mode: str = "") -> dict:
+                 mode: str = "", settings: dict | None = None) -> dict:
         m = self._master(mac)
         driver = self._lookup(m.driver)
         caps = driver.capabilities()
+        settings = settings or {}
+
+        if caps.get("kind") == "remote_io":
+            if settings:
+                driver.write_channel(m.ip, port, settings)
+            driver.write_port_name(m.ip, port, name)  # app-label no-op on device
+            live = {p.port: p for p in driver.read_ports(m.ip)}
+            got = live.get(port)
+            if got is None:
+                raise PortError("verify_failed")
+            for key, val in settings.items():
+                if val is not None and getattr(got, key, None) != val:
+                    raise PortError("verify_failed")
+            existing = {p.port: p for p in self._inv.list_ports(mac)}.get(port)
+            self._inv.upsert_port(Port(
+                master_mac=mac, port=port, pin=got.pin, phys_port=got.phys_port,
+                value=got.value, invert=got.invert, debounce_ms=got.debounce_ms,
+                hold_time_ms=got.hold_time_ms, hold_level=got.hold_level,
+                name=name, name_written=True,
+                connected_device=existing.connected_device if existing else ""))
+            return {"ok": True, "kind": "remote_io"}
+
+        # --- IO-Link master path (unchanged) ---
         driver.write_port_name(m.ip, port, name)
         unit_written = False
         if unit and caps.get("can_write_unit"):
