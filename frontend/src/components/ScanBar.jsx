@@ -1,6 +1,6 @@
-import { Radar, Loader2, Plus } from "lucide-react";
+import { Radar, Loader2, Plus, RefreshCw } from "lucide-react";
 
-export default function ScanBar({ subnet, scanning, onScan, onAddByIp }) {
+export default function ScanBar({ subnet, scanning, onScan, onAddByIp, onRefresh, refreshing }) {
   return (
     <header className="topbar">
       <div>
@@ -9,6 +9,11 @@ export default function ScanBar({ subnet, scanning, onScan, onAddByIp }) {
       </div>
       <div className="topbar-actions">
         <select aria-label="Interface réseau"><option>eth0 · segment masters</option></select>
+        <button onClick={onRefresh} disabled={refreshing}>
+          {refreshing
+            ? <><Loader2 size={16} className="spin" /> Actualisation…</>
+            : <><RefreshCw size={16} /> Actualiser</>}
+        </button>
         <button onClick={onAddByIp}>
           <Plus size={16} /> Ajouter par IP
         </button>

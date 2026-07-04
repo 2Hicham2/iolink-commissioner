@@ -23,9 +23,19 @@ export default function App() {
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
 
+  const [refreshing, setRefreshing] = useState(false);
+
   async function load() {
     const r = await api.masters();
     setMasters(r.ok && Array.isArray(r.body) ? r.body : []);
+  }
+  async function refresh(announce) {
+    setRefreshing(true);
+    const r = await api.refreshMasters();
+    setRefreshing(false);
+    if (r.ok && Array.isArray(r.body)) setMasters(r.body);
+    else await load();
+    if (announce) flash("Statut actualisé");
   }
   async function loadLocations() {
     const r = await api.locations();
@@ -33,7 +43,7 @@ export default function App() {
   }
   useEffect(() => {
     api.config().then((r) => { if (r.ok && r.body) setSubnet(r.body.edge_subnet); });
-    load();
+    refresh();
     loadLocations();
   }, []);
 
@@ -74,7 +84,9 @@ export default function App() {
 
   return (
     <div className="wrap">
-      <ScanBar subnet={subnet} scanning={scanning} onScan={scan} onAddByIp={() => setAddingByIp(true)} />
+      <ScanBar subnet={subnet} scanning={scanning} onScan={scan}
+        onAddByIp={() => setAddingByIp(true)}
+        onRefresh={() => refresh(true)} refreshing={refreshing} />
       <MetricsRow masters={masters} />
       {viewing ? (
         <ConnectorView master={viewing} onBack={() => setViewing(null)} flash={flash} />

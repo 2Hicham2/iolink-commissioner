@@ -8,6 +8,7 @@ from iolink.inventory import Inventory
 from iolink.ports import PortService, PortError
 from iolink.services import (AddByIpError, AddByIpService, DiscoveryService,
                              IpService, IpWriteError)
+from iolink.liveness import probe_online, refresh_liveness
 from iolink.vendors.base import DriverError
 from iolink.vendors.ifm_io import IfmIoDriver
 from iolink.vendors.registry import get_driver
@@ -36,7 +37,8 @@ class LocationRequest(BaseModel):
     machine: str = ""
 
 
-def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver) -> FastAPI:
+def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
+               liveness_probe=probe_online) -> FastAPI:
     app = FastAPI(title="IO-Link commissioner")
     inv = Inventory(db_path)
     catalog = Catalog.load_default()
@@ -55,6 +57,11 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver)
 
     @app.get("/api/masters")
     def masters():
+        return [asdict(m) for m in inv.list_masters()]
+
+    @app.post("/api/masters/refresh")
+    def refresh_masters():
+        refresh_liveness(inv, probe=liveness_probe)
         return [asdict(m) for m in inv.list_masters()]
 
     @app.post("/api/masters/{mac}/ip")

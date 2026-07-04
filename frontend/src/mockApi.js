@@ -34,6 +34,8 @@ export const mockApi = {
 
   masters: async () => ok(masters.map((m) => ({ kind: "iolink_master", ...m }))),
 
+  refreshMasters: async () => ok(masters.map((m) => ({ kind: "iolink_master", ...m }))),
+
   setIp: async (mac, body) => {
     const m = find(mac);
     if (!m) return err(404, "not_found");

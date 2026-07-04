@@ -13,6 +13,7 @@ const realApi = {
   config: () => j("/api/config"),
   scan: () => post("/api/scan"),
   masters: () => j("/api/masters"),
+  refreshMasters: () => post("/api/masters/refresh"),
   setIp: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/ip`, body),
   blink: (mac) => post(`/api/masters/${encodeURIComponent(mac)}/blink`),
   ports: (mac) => j(`/api/masters/${encodeURIComponent(mac)}/ports`),

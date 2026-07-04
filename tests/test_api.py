@@ -77,3 +77,16 @@ def test_add_by_ip_endpoint_422_on_unreachable(tmp_path, monkeypatch):
     client, _ = _client(tmp_path)
     r = client.post("/api/masters/add", json={"ip": "10.255.255.1"})
     assert r.status_code == 422
+
+
+def test_refresh_marks_unreachable_device_offline(tmp_path):
+    driver = FakeDriver()
+    app = create_app(driver=driver, db_path=str(tmp_path / "t.db"),
+                     edge_subnet="192.168.1.0/24",
+                     liveness_probe=lambda ip: False)
+    client = TestClient(app)
+    client.post("/api/scan")
+    assert client.get("/api/masters").json()[0]["online"] is True
+    refreshed = client.post("/api/masters/refresh").json()
+    assert refreshed[0]["online"] is False
+    assert client.get("/api/masters").json()[0]["online"] is False
