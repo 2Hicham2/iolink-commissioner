@@ -91,5 +91,5 @@ def test_blink_calls_signal_service():
         seen.append(_j.loads(req.read())["adr"])
         return httpx.Response(200, json={"code": 200, "data": {}})
     d = IfmIoDriver(client=make_client(handler))
-    d.blink("192.168.1.250")
-    assert seen == ["/firmware/signal"]
+    d.blink("192.168.1.250", pulses=3, interval=0)
+    assert seen == ["/firmware/signal"] * 3

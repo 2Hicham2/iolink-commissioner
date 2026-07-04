@@ -1,3 +1,4 @@
+import time
 from typing import List, Optional
 
 from iolink.models import PortInfo
@@ -120,6 +121,10 @@ class IfmIoDriver:
                       data={"newvalue": gateway})
         self._req(ip, f"{base}/setblock")
 
-    def blink(self, ip: str) -> None:
-        # ifm IoT-Core "signal" service flashes the device LEDs to locate it.
-        self._req(ip, "/firmware/signal")
+    def blink(self, ip: str, pulses: int = 6, interval: float = 0.5) -> None:
+        # ifm IoT-Core "signal" service flashes the module status LED. One call
+        # is too brief to notice, so fire a short burst for a visible locate.
+        for i in range(max(1, pulses)):
+            self._req(ip, "/firmware/signal")
+            if i < pulses - 1:
+                time.sleep(interval)
