@@ -121,5 +121,5 @@ class IfmIoDriver:
         self._req(ip, f"{base}/setblock")
 
     def blink(self, ip: str) -> None:
-        # No wink/identify service on this module.
-        return None
+        # ifm IoT-Core "signal" service flashes the device LEDs to locate it.
+        self._req(ip, "/firmware/signal")

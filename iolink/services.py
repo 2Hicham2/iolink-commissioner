@@ -76,7 +76,11 @@ class IpService:
             self._inv.upsert(m)
 
     def blink(self, mac: str) -> None:
-        self._driver.blink(mac)
+        m = self._inv.get(mac)
+        if m and m.kind == "remote_io" and self._io_lookup is not None:
+            self._io_lookup(m.driver).blink(m.ip)
+        else:
+            self._driver.blink(mac)
 
 
 class AddByIpError(Exception):

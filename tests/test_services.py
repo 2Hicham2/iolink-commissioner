@@ -83,3 +83,20 @@ def test_set_ip_remote_io_uses_driver_ip(tmp_path):
     svc.set_ip("aa", "192.168.1.61", "255.255.255.0", "", True)
     assert calls["args"] == ("192.168.1.250", "192.168.1.61", "255.255.255.0")
     assert inv.get("aa").ip == "192.168.1.61"
+
+
+def test_blink_remote_io_uses_driver(tmp_path):
+    from iolink.inventory import Inventory
+    from iolink.services import IpService
+    from iolink.models import Master
+    inv = Inventory(str(tmp_path / "tb.db"))
+    inv.upsert(Master(mac="aa", classification="likely_master",
+                      driver="ifm_io", kind="remote_io", ip="192.168.1.250"))
+    calls = {}
+    class FakeIo:
+        def blink(self, ip):
+            calls["ip"] = ip
+    svc = IpService(driver=None, inventory=inv, edge_subnet="192.168.1.0/24",
+                    io_driver_lookup=lambda name: FakeIo())
+    svc.blink("aa")
+    assert calls["ip"] == "192.168.1.250"

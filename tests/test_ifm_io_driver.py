@@ -82,3 +82,14 @@ def test_set_ip_writes_network_block():
     assert any(a.endswith("/network/ipaddress/setdata") for a in seen)
     assert any(a.endswith("/network/subnetmask/setdata") for a in seen)
     assert any(a.endswith("/network/setblock") for a in seen)
+
+
+def test_blink_calls_signal_service():
+    seen = []
+    def handler(req):
+        import json as _j
+        seen.append(_j.loads(req.read())["adr"])
+        return httpx.Response(200, json={"code": 200, "data": {}})
+    d = IfmIoDriver(client=make_client(handler))
+    d.blink("192.168.1.250")
+    assert seen == ["/firmware/signal"]

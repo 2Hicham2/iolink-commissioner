@@ -82,7 +82,10 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.post("/api/masters/{mac}/blink")
     def blink(mac: str):
-        ip_svc.blink(mac)
+        try:
+            ip_svc.blink(mac)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=getattr(e, "status", "blink_failed"))
         return {"ok": True}
 
     @app.get("/api/masters/{mac}/ports")
