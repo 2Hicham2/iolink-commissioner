@@ -32,7 +32,7 @@ export const mockApi = {
 
   scan: async () => ok({ masters: masters.length, others: 1 }),
 
-  masters: async () => ok(masters.map((m) => ({ ...m }))),
+  masters: async () => ok(masters.map((m) => ({ kind: "iolink_master", ...m }))),
 
   setIp: async (mac, body) => {
     const m = find(mac);
@@ -51,6 +51,30 @@ export const mockApi = {
     if (!m) return err(404, "not_found");
     if (!m.ip) return err(409, "no_ip");
     const st = portsState[mac] || {};
+
+    if (m.kind === "remote_io") {
+      const ports = [];
+      for (let phys = 1; phys <= (m.port_count || 8); phys++) {
+        for (const pin of ["pin4", "pin2"]) {
+          const ch = (phys - 1) * 2 + (pin === "pin4" ? 1 : 2);
+          const s = st[ch] || {};
+          ports.push({
+            master_mac: mac, port: ch, phys_port: phys, pin,
+            value: s.value || (ch === 1 ? "High" : "Low"),
+            invert: s.invert ?? false, debounce_ms: s.debounce_ms ?? 0,
+            hold_time_ms: s.hold_time_ms ?? 0, hold_level: s.hold_level || "low",
+            name: s.name || "", name_written: !!s.name_written, connected_device: "",
+          });
+        }
+      }
+      return ok({
+        driver: m.driver,
+        capabilities: { kind: "remote_io", can_write_name: true, can_write_invert: true,
+          can_write_debounce: true, can_write_hold: true },
+        ports,
+      });
+    }
+
     const ports = [];
     for (let i = 1; i <= (m.port_count || 8); i++) {
       const dev = DEVICE_BY_PORT[i] || "";
@@ -71,6 +95,10 @@ export const mockApi = {
 
   setPort: async (mac, port, body) => {
     const st = portsState[mac] || (portsState[mac] = {});
+    if (body.settings) {
+      st[port] = { ...(st[port] || {}), name: body.name, ...body.settings, name_written: true };
+      return ok({ ok: true, kind: "remote_io" });
+    }
     st[port] = { name: body.name, unit: body.unit, mode: body.mode, name_written: true };
     return ok({ ok: true, unit_written: false, mode_written: !!body.mode });
   },
@@ -91,9 +119,10 @@ export const mockApi = {
     if (masters.some((m) => m.ip === ip)) return err(422, "duplicate");
     const m = {
       mac: `00:11:22:00:00:${(masters.length + 1).toString(16).padStart(2, "0").toUpperCase()}`,
-      classification: "remote_io", brand: "ifm", model: "AL4042", driver: "ifm_io",
-      ip, netmask: "255.255.255.0", gateway: "", name: `remote-io-${masters.length + 1}`,
-      port_count: 4, line: "", machine: "", online: true, last_seen: "",
+      classification: "other_device", kind: "remote_io", brand: "ifm", model: "AL4042",
+      driver: "ifm_io", ip, netmask: "255.255.255.0", gateway: "",
+      name: `remote-io-${masters.length + 1}`,
+      port_count: 8, line: "", machine: "", online: true, last_seen: "",
     };
     masters.push(m);
     return ok(m);

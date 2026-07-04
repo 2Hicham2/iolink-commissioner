@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { api } from "../api.js";
-import { SYSTEM_CONNECTORS, systemLed, portLed } from "../constants.js";
+import { SYSTEM_CONNECTORS, systemLed, portLed, channelLed } from "../constants.js";
 import PortConfigPanel from "./PortConfigPanel.jsx";
+import DiChannelPanel from "./DiChannelPanel.jsx";
 import M12Connector from "./M12Connector.jsx";
 
 export default function ConnectorView({ master, onBack, flash }) {
   const [data, setData] = useState(null);
   const [sel, setSel] = useState(null);
+
+  const isRemoteIo = master.kind === "remote_io";
 
   async function load() {
     const r = await api.ports(master.mac);
@@ -30,6 +33,8 @@ export default function ConnectorView({ master, onBack, flash }) {
     else flash("Erreur : " + (r.body?.detail || "échec"));
   }
 
+  const chLabel = (p) => "P" + p.phys_port + "·" + (p.pin === "pin4" ? "4" : "2");
+
   return (
     <section className="card" style={{ padding: 16 }}>
       <div style={{ marginBottom: 12 }}>
@@ -43,13 +48,22 @@ export default function ConnectorView({ master, onBack, flash }) {
             {SYSTEM_CONNECTORS.map((s) => (
               <M12Connector key={s.id} label={s.id} ledColor={systemLed(s.kind)} />
             ))}
-            {ports.map((p) => (
-              <M12Connector key={p.port} label={"X" + String(p.port).padStart(2, "0")}
-                ledColor={portLed(p)} selected={sel === p.port} onClick={() => setSel(p.port)} />
-            ))}
+            {isRemoteIo
+              ? ports.map((p) => (
+                  <M12Connector key={p.port} label={chLabel(p)}
+                    ledColor={channelLed(p)} selected={sel === p.port} onClick={() => setSel(p.port)} />
+                ))
+              : ports.map((p) => (
+                  <M12Connector key={p.port} label={"X" + String(p.port).padStart(2, "0")}
+                    ledColor={portLed(p)} selected={sel === p.port} onClick={() => setSel(p.port)} />
+                ))}
           </div>
         </div>
-        <div className="port-config-col"><PortConfigPanel port={selPort} caps={data.capabilities} onSave={save} /></div>
+        <div className="port-config-col">
+          {isRemoteIo
+            ? <DiChannelPanel port={selPort} onSave={save} />
+            : <PortConfigPanel port={selPort} caps={data.capabilities} onSave={save} />}
+        </div>
       </div>
     </section>
   );

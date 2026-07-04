@@ -26,3 +26,8 @@ export function portLed(p) {
   if (!p.connected_device) return LED.empty;
   return p.name_written ? LED.ok : LED.warn;
 }
+
+// Live LED for a remote-IO digital-input channel: lit when the input reads High.
+export function channelLed(ch) {
+  return ch.value === "High" ? LED.ok : LED.empty;
+}
