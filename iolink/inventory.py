@@ -120,6 +120,22 @@ class Inventory:
         self.upsert(m)
         return m
 
+    def set_name(self, mac: str, name: str):
+        m = self.get(mac)
+        if m is None:
+            return None
+        m.name = name
+        self.upsert(m)
+        return m
+
+    def set_port_count(self, mac: str, port_count: int):
+        m = self.get(mac)
+        if m is None:
+            return None
+        m.port_count = port_count
+        self.upsert(m)
+        return m
+
     def distinct_locations(self) -> dict:
         lines = [r[0] for r in self._conn.execute(
             'SELECT DISTINCT "line" FROM masters WHERE "line" != \'\' ORDER BY "line"')]

@@ -18,8 +18,8 @@ const realApi = {
   blink: (mac) => post(`/api/masters/${encodeURIComponent(mac)}/blink`),
   ports: (mac) => j(`/api/masters/${encodeURIComponent(mac)}/ports`),
   setPort: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}`, body),
-  setLocation: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/location`, body),
-  locations: () => j("/api/locations"),
+  setName: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/name`, body),
+  setPortCount: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/port-count`, body),
   addMasterByIp: (ip) => post("/api/masters/add", { ip }),
 };
 

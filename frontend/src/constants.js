@@ -1,29 +1,34 @@
 export const UNITS = ["°C", "°F", "bar", "kPa", "%", "mm", "A", "V", "rpm", "l/min", "count"];
 
-export const MODES = ["IO-Link", "DI", "DO", "Disabled"];
-
-export const SYSTEM_CONNECTORS = [
-  { id: "XF1", kind: "net" },
-  { id: "XF2", kind: "net" },
-  { id: "PWR", kind: "pwr" },
-  { id: "IoT", kind: "iot" },
+// Pin 4 (C/Q) — the main signal of an M12 IO-Link port.
+export const PIN4_MODES = [
+  { value: "IO-Link", label: "IO-Link" },
+  { value: "DI", label: "Entrée numérique (DI)" },
+  { value: "DO-PNP", label: "Sortie PNP (DO)" },
+  { value: "DO-NPN", label: "Sortie NPN (DO)" },
+  { value: "Disabled", label: "Désactivé" },
 ];
 
+// Pin 2 (I/Q) — the auxiliary line (locked while Pin 4 is in IO-Link mode).
+export const PIN2_MODES = [
+  { value: "DI", label: "Entrée numérique (DI)" },
+  { value: "DO", label: "Sortie numérique (DO)" },
+  { value: "Disabled", label: "Désactivé" },
+];
+
+export const PORT_COUNTS = [4, 6, 8, 12, 16];
+
 export const LED = {
-  ok: "#2E9E6B",
-  warn: "#BA7517",
-  empty: "#C9D2DC",
-  net: "#2E9E6B",
-  iot: "#22B8E6",
-  pwr: "#FFFFFF",
+  ok: "#2E9E6B",     // vert : connecté et configuré
+  warn: "#9AA3AE",   // gris : connecté, à configurer
+  off: "#E0483F",    // rouge : déconnecté (aucun appareil)
+  empty: "#C9D2DC",  // gris : canal DI au repos (état bas)
 };
 
-export function systemLed(kind) {
-  return kind === "net" ? LED.net : kind === "iot" ? LED.iot : LED.pwr;
-}
-
+// IO-Link port status LED:
+//  rouge = déconnecté, gris = connecté à configurer, vert = connecté + configuré
 export function portLed(p) {
-  if (!p.connected_device) return LED.empty;
+  if (!p.connected_device) return LED.off;
   return p.name_written ? LED.ok : LED.warn;
 }
 

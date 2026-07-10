@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import datetime, timezone
 from typing import List
 
@@ -47,11 +49,16 @@ class DiscoveryService:
 
 class IpService:
     def __init__(self, driver: DiscoveryDriver, inventory: Inventory, edge_subnet: str,
-                 io_driver_lookup=None):
+                 io_driver_lookup=None, blink_seconds: float = 60.0, blink_runner=None):
         self._driver = driver
         self._inv = inventory
         self._subnet = edge_subnet
         self._io_lookup = io_driver_lookup
+        self._blink_seconds = blink_seconds
+        # How the repeated-flash loop is executed. Defaults to a daemon thread
+        # so the HTTP request returns immediately; injectable (run inline) for tests.
+        self._blink_runner = blink_runner or (
+            lambda fn: threading.Thread(target=fn, name="blink", daemon=True).start())
 
     def set_ip(self, mac: str, ip: str, netmask: str, gateway: str,
                permanent: bool = True) -> None:
@@ -76,11 +83,30 @@ class IpService:
             self._inv.upsert(m)
 
     def blink(self, mac: str) -> None:
+        """Flash the master's LED for ~`blink_seconds` so an operator can
+        locate the box, then stop. Repeats the driver's short flash on a
+        background thread and returns immediately."""
         m = self._inv.get(mac)
         if m and m.kind == "remote_io" and self._io_lookup is not None:
-            self._io_lookup(m.driver).blink(m.ip)
+            drv = self._io_lookup(m.driver)
+            flash = lambda: drv.blink(m.ip)
         else:
-            self._driver.blink(mac)
+            flash = lambda: self._driver.blink(mac)
+
+        seconds = self._blink_seconds
+
+        def _run():
+            end = time.monotonic() + seconds
+            while True:
+                try:
+                    flash()
+                except Exception:
+                    return
+                if time.monotonic() >= end:
+                    return
+                time.sleep(0.5)
+
+        self._blink_runner(_run)
 
 
 class AddByIpError(Exception):

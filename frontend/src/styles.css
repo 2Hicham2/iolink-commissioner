@@ -53,12 +53,85 @@ button:hover:not(:disabled) { background: #F6F8FA; filter: brightness(0.98); }
 .btn-ghost:hover { background: #EEF2F6; color: var(--text); }
 button:disabled { opacity: .55; cursor: default; }
 
-.metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }
 .metric { background: var(--card); border-radius: 10px; padding: 14px 16px; }
 .metric .label { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .metric .value { font-size: 24px; font-weight: 500; margin-top: 2px; }
 .metric .value.danger { color: var(--danger); }
 .metric .value.warn { color: var(--warn); }
+
+/* per-pin port config */
+.field-pin { margin-bottom: 12px; }
+.field-pin select { width: 100%; }
+.field select:disabled { opacity: .55; cursor: not-allowed; background: #F1F3F5; }
+.pin-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.pin-num {
+  width: 20px; height: 20px; border-radius: 50%; background: #E7E9FE; color: var(--accent);
+  font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+.pin-label { font-size: 13px; font-weight: 500; }
+.pin-sub { font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+.pin-power-note { font-size: 11px; color: var(--muted); margin: 8px 0 14px; line-height: 1.5; }
+
+/* port status legend on the connector panel */
+.led-legend {
+  display: flex; flex-wrap: wrap; gap: 10px 14px; justify-content: center;
+  margin-top: 14px; padding-top: 12px; border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+.led-legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #C7CDD4; }
+.led-legend .led-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+
+/* app header: logo + name + hardware badge */
+.appbar {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--card); border-radius: 12px; padding: 12px 18px; margin-bottom: 16px;
+}
+.appbar-brand { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.appbar-logo { width: 40px; height: 40px; border-radius: 10px; flex: none; display: block; }
+.appbar-name { font-size: 16px; font-weight: 600; letter-spacing: .02em; line-height: 1.15; }
+.appbar-sub { font-size: 12px; color: var(--muted); }
+.hw-badge {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  background: #EEF0F3; border-radius: 999px; padding: 6px 12px;
+}
+.hw-badge .hw-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hint); flex: none; }
+.hw-badge.ok { background: #E7F5EE; }
+.hw-badge.ok .hw-dot { background: var(--ok); }
+.hw-label { font-size: 12px; font-weight: 500; color: var(--muted); }
+.hw-badge.ok .hw-label { color: var(--ok); }
+.hw-meta { font-size: 12px; color: var(--muted); }
+.hw-badge.ok .hw-meta { color: #2E7D57; }
+@media (max-width: 760px) {
+  .appbar { flex-direction: column; align-items: stretch; }
+  .hw-badge { align-self: flex-start; }
+}
+
+/* two-tab navigation */
+.tabs { display: flex; gap: 2px; border-bottom: 0.5px solid var(--line-strong); margin-bottom: 22px; }
+.tab {
+  border: none; background: transparent; color: var(--muted);
+  padding: 11px 18px; border-radius: 0; border-bottom: 2px solid transparent;
+  margin-bottom: -0.5px; font-size: 14px;
+}
+.tab:hover:not(:disabled) { background: transparent; color: var(--text); filter: none; }
+.tab-active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 500; }
+.tab-active:hover { color: var(--accent); }
+
+/* inline rename + per-master port count */
+.name-row { display: inline-flex; align-items: center; gap: 4px; }
+.name-edit-btn { padding: 4px; color: var(--hint); }
+.name-edit-btn:hover { color: var(--accent); background: #EEF2F6; }
+.name-edit input {
+  height: 32px; padding: 0 10px; font-size: 14px; width: 190px;
+  border: 1px solid var(--accent); border-radius: 8px; background: var(--card); color: var(--text);
+  box-shadow: 0 0 0 3px rgba(55, 67, 246, 0.15);
+}
+.portcount-select { height: 32px; padding: 0 8px; font-size: 13px; }
+
+/* "go to port config" row action */
+.btn-go { border-color: var(--line-strong); color: var(--accent); font-weight: 500; }
+.btn-go:hover:not(:disabled) { background: #EEF0FE; }
+.btn-go:disabled { color: var(--muted); }
 
 .card { background: var(--card); border-radius: 12px; padding: 6px 16px 12px; }
 
@@ -143,6 +216,20 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* polish: empty icon */
 .empty-icon { color: var(--accent); }
 
+/* remote-IO socket: the two DI-channel pin chips under each M12 drawing */
+.m12-pins { display: flex; gap: 4px; justify-content: center; margin-top: 3px; }
+.pin-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10px; font-family: ui-monospace, monospace; color: #C7CDD4;
+  background: #3A434F; border: 1px solid transparent; border-radius: 7px;
+  padding: 2px 7px; cursor: pointer;
+}
+.pin-chip:hover { background: #46515F; }
+.pin-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pin-chip-sel { border-color: var(--accent); color: #9FB0FF; }
+.pin-chip-empty { opacity: 0.4; cursor: default; }
+.pin-chip .led-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
 /* polish: toast transition */
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .toast-in { animation: toastIn .18s ease-out; }
@@ -155,7 +242,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 
 /* port config panel polish */
-.port-config-col { border-left: 0.5px solid var(--line); padding-left: 20px; min-height: 260px; }
+.port-config-col { border-left: 0.5px solid var(--line); padding-left: 20px; min-height: 540px; }
 .port-panel { max-width: 380px; }
 .port-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
 .port-title { font-size: 15px; font-weight: 500; }
@@ -167,6 +254,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .field { display: block; margin-bottom: 16px; }
 .field > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
 .field input { width: 100%; }
+/* checkbox fields: undo the full-width text-input sizing */
+.field.field-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.field.field-check input {
+  width: 16px; height: 16px; flex: none; margin: 0; padding: 0;
+  accent-color: var(--accent); border: none;
+}
+.field.field-check > span { display: inline; font-size: 13px; color: var(--text); margin: 0; }
 .field-unit select { width: 140px; }
 .field-note { font-size: 11px; color: var(--muted); margin: -6px 0 16px; line-height: 1.5; }
 .port-save { margin-top: 2px; }

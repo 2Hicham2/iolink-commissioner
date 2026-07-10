@@ -97,6 +97,7 @@ def test_blink_remote_io_uses_driver(tmp_path):
         def blink(self, ip):
             calls["ip"] = ip
     svc = IpService(driver=None, inventory=inv, edge_subnet="192.168.1.0/24",
-                    io_driver_lookup=lambda name: FakeIo())
+                    io_driver_lookup=lambda name: FakeIo(),
+                    blink_seconds=0, blink_runner=lambda fn: fn())
     svc.blink("aa")
     assert calls["ip"] == "192.168.1.250"

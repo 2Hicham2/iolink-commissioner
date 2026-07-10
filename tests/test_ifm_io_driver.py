@@ -93,3 +93,32 @@ def test_blink_calls_signal_service():
     d = IfmIoDriver(client=make_client(handler))
     d.blink("192.168.1.250", pulses=3, interval=0)
     assert seen == ["/firmware/signal"] * 3
+
+
+def test_network_error_becomes_driver_error():
+    # A device that times out (or is unplugged) must surface as DriverError,
+    # not crash the API with a raw httpx exception (-> 500).
+    import pytest
+    from iolink.vendors.base import iot_request, DriverError
+
+    def handler(req):
+        raise httpx.ReadTimeout("timed out")
+    with pytest.raises(DriverError) as e:
+        iot_request("192.168.1.250", "/io/x/getdata", client=make_client(handler))
+    assert e.value.status.startswith("unreachable")
+
+
+def test_transient_network_error_is_retried():
+    # One dropped packet must not fail the operation: iot_request retries.
+    from iolink.vendors.base import iot_request
+    calls = {"n": 0}
+
+    def handler(req):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ReadTimeout("timed out")
+        return httpx.Response(200, json={"code": 200, "data": {"value": "AL4042"}})
+    res = iot_request("192.168.1.250", "/deviceinfo/productcode/getdata",
+                      client=make_client(handler))
+    assert res["data"]["value"] == "AL4042"
+    assert calls["n"] == 2

@@ -4,19 +4,19 @@
 const masters = [
   { mac: "00:02:01:00:00:AA", classification: "likely_master", brand: "ifm",
     model: "AL1320", driver: "ifm", ip: "192.168.1.11", netmask: "255.255.255.0",
-    gateway: "", name: "master-lig01-01", port_count: 4, line: "LIG-01",
+    gateway: "", name: "Convoyeur entrée", port_count: 4, line: "",
     machine: "", online: true, last_seen: "" },
   { mac: "00:0e:8c:00:00:BB", classification: "likely_master", brand: "Balluff",
     model: "BNI0006 (6-port)", driver: "balluff", ip: "192.168.1.12",
-    netmask: "255.255.255.0", gateway: "", name: "master-lig01-02", port_count: 6,
-    line: "LIG-01", machine: "", online: true, last_seen: "" },
+    netmask: "255.255.255.0", gateway: "", name: "Poste soudure", port_count: 6,
+    line: "", machine: "", online: true, last_seen: "" },
   { mac: "00:02:01:00:00:CC", classification: "confirmed_master", brand: "ifm",
     model: "AL1350", driver: "ifm", ip: "192.168.1.13", netmask: "255.255.255.0",
-    gateway: "", name: "master-lig02-01", port_count: 8, line: "LIG-02",
+    gateway: "", name: "Palettiseur", port_count: 8, line: "",
     machine: "", online: true, last_seen: "" },
   { mac: "00:07:46:00:00:DD", classification: "likely_master", brand: "Turck",
     model: "TBEN-L16", driver: "turck", ip: "192.168.1.14", netmask: "255.255.255.0",
-    gateway: "", name: "master-lig02-02", port_count: 16, line: "",
+    gateway: "", name: "Contrôle qualité", port_count: 16, line: "",
     machine: "", online: true, last_seen: "" },
 ];
 
@@ -84,6 +84,7 @@ export const mockApi = {
       ports.push({
         master_mac: mac, port: i, connected_device: dev,
         mode: s.mode || (dev ? "IO-Link" : "Disabled"),
+        pin2: s.pin2 || "DI",
         name: s.name || "", unit: s.unit || "",
         name_written: !!s.name_written, unit_written: false,
       });
@@ -101,19 +102,23 @@ export const mockApi = {
       st[port] = { ...(st[port] || {}), name: body.name, ...body.settings, name_written: true };
       return ok({ ok: true, kind: "remote_io" });
     }
-    st[port] = { name: body.name, unit: body.unit, mode: body.mode, name_written: true };
+    st[port] = { name: body.name, unit: body.unit, mode: body.mode, pin2: body.pin2, name_written: true };
     return ok({ ok: true, unit_written: false, mode_written: !!body.mode });
   },
 
-  locations: async () => {
-    const lines = [...new Set(masters.map((m) => m.line).filter(Boolean))].sort();
-    return ok({ lines, machines: [] });
-  },
-
-  setLocation: async (mac, body) => {
+  setName: async (mac, body) => {
     const m = find(mac);
     if (!m) return err(404, "not_found");
-    m.line = body.line || "";
+    m.name = (body.name || "").trim();
+    return ok({ ok: true });
+  },
+
+  setPortCount: async (mac, body) => {
+    const m = find(mac);
+    if (!m) return err(404, "not_found");
+    const n = Number(body.port_count);
+    if (![4, 6, 8, 12, 16].includes(n)) return err(422, "invalid");
+    m.port_count = n;
     return ok({ ok: true });
   },
 
