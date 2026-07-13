@@ -1,0 +1,20 @@
+{"cid":1,"code":200,"adr":"gettree","data":{"identifier":"00-02-01-70-15-5B","type":"device","subs":[
+  {"identifier":"io","type":"structure","subs":[
+    {"identifier":"port[1]","type":"structure","subs":[
+      {"identifier":"pin2","type":"structure","subs":[
+        {"identifier":"digital_input","type":"structure","subs":[{"identifier":"getdata","type":"service"}]},
+        {"identifier":"invert","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+        {"identifier":"debounce_time","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+        {"identifier":"hold_time","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+        {"identifier":"hold_level","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]}]},
+      {"identifier":"pin4","type":"structure","subs":[
+        {"identifier":"digital_input","type":"structure","subs":[{"identifier":"getdata","type":"service"}]},
+        {"identifier":"invert","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+        {"identifier":"debounce_time","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+        {"identifier":"hold_time","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+        {"identifier":"hold_level","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]}]}]},
+    {"identifier":"port[2]","type":"structure","subs":[
+      {"identifier":"pin4","type":"structure","subs":[
+        {"identifier":"digital_input","type":"structure","subs":[{"identifier":"getdata","type":"service"}]},
+        {"identifier":"invert","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]}]}]}]},
+  {"identifier":"deviceinfo","type":"structure","subs":[{"identifier":"serialnumber","type":"structure","subs":[{"identifier":"getdata","type":"service"}]}]}]}}

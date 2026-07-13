@@ -1,0 +1,15 @@
+{"cid":1,"code":200,"adr":"gettree","data":{"identifier":"00-02-01-00-00-CC","type":"device","subs":[
+  {"identifier":"iolinkmaster","type":"structure","subs":[
+    {"identifier":"numberofports","type":"structure","subs":[{"identifier":"getdata","type":"service"}]},
+    {"identifier":"port[1]","type":"structure","subs":[
+      {"identifier":"mode","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+      {"identifier":"iolinkdevice","type":"structure","subs":[
+        {"identifier":"productname","type":"structure","subs":[{"identifier":"getdata","type":"service"}]},
+        {"identifier":"iolreadacyclic","type":"structure","subs":[{"identifier":"getdata","type":"service"}]},
+        {"identifier":"iolwriteacyclic","type":"structure","subs":[{"identifier":"setdata","type":"service"}]}]}]},
+    {"identifier":"port[2]","type":"structure","subs":[
+      {"identifier":"mode","type":"structure","subs":[{"identifier":"getdata","type":"service"},{"identifier":"setdata","type":"service"}]},
+      {"identifier":"iolinkdevice","type":"structure","subs":[
+        {"identifier":"productname","type":"structure","subs":[{"identifier":"getdata","type":"service"}]},
+        {"identifier":"iolwriteacyclic","type":"structure","subs":[{"identifier":"setdata","type":"service"}]}]}]}]},
+  {"identifier":"deviceinfo","type":"structure","subs":[{"identifier":"serialnumber","type":"structure","subs":[{"identifier":"getdata","type":"service"}]}]}]}}
