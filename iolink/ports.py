@@ -25,7 +25,7 @@ class PortService:
 
     def read_ports(self, mac: str) -> dict:
         m = self._master(mac)
-        driver = self._lookup(m.driver)
+        driver = self._lookup(m.driver, m.ip)
         stored = {p.port: p for p in self._inv.list_ports(mac)}
         live = driver.read_ports(m.ip)
         ports = []
@@ -48,7 +48,7 @@ class PortService:
     def set_port(self, mac: str, port: int, name: str, unit: str,
                  mode: str = "", settings: dict | None = None) -> dict:
         m = self._master(mac)
-        driver = self._lookup(m.driver)
+        driver = self._lookup(m.driver, m.ip)
         caps = driver.capabilities()
         settings = settings or {}
 

@@ -32,7 +32,7 @@ class FakeVendor:
 def _client(tmp_path):
     vendor = FakeVendor()
     app = create_app(FakeDriver(), db_path=str(tmp_path / "t.db"),
-                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: vendor)
+                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n, ip=None: vendor)
     return TestClient(app)
 
 
@@ -68,7 +68,7 @@ def test_set_port_mode(tmp_path):
 def test_get_ports_no_ip_returns_409(tmp_path):
     vendor = FakeVendor()
     app = create_app(FakeDriver(), db_path=str(tmp_path / "t2.db"),
-                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: vendor)
+                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n, ip=None: vendor)
     c = TestClient(app)
     from iolink.inventory import Inventory
     from iolink.models import Master

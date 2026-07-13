@@ -35,13 +35,13 @@ def _svc(tmp_path, vendor):
     inv = Inventory(str(tmp_path / "t.db"))
     inv.upsert(Master(mac="AA:01", classification="confirmed_master",
                       driver="ifm", ip="192.168.1.11", port_count=1))
-    return inv, PortService(inv, lambda name: vendor)
+    return inv, PortService(inv, lambda name, ip=None: vendor)
 
 
 def test_read_ports_requires_ip(tmp_path):
     inv = Inventory(str(tmp_path / "t.db"))
     inv.upsert(Master(mac="BB:02", classification="x", driver="ifm", ip=""))
-    svc = PortService(inv, lambda name: FakeVendor())
+    svc = PortService(inv, lambda name, ip=None: FakeVendor())
     try:
         svc.read_ports("BB:02")
         assert False
@@ -132,7 +132,7 @@ def test_set_port_remote_io_writes_channel(tmp_path):
             calls["ch"] = ch; calls["settings"] = settings
         def write_port_name(self, ip, port, name):
             calls["name"] = name
-    svc = PortService(inv, lambda name: FakeIo())
+    svc = PortService(inv, lambda name, ip=None: FakeIo())
     svc.set_port("aa", 3, name="Guard", unit="", mode="",
                  settings={"invert": True, "debounce_ms": 10})
     assert calls["ch"] == 3 and calls["settings"]["debounce_ms"] == 10
@@ -152,7 +152,7 @@ def test_read_ports_remote_io_returns_live_fields(tmp_path):
         def read_ports(self, ip):
             return [PortInfo(port=1, pin="pin4", phys_port=1, value="High", invert=False,
                              debounce_ms=5, hold_time_ms=0, hold_level="low")]
-    svc = PortService(inv, lambda name: FakeIo())
+    svc = PortService(inv, lambda name, ip=None: FakeIo())
     res = svc.read_ports("bb")
     p0 = res["ports"][0]
     assert p0["value"] == "High" and p0["invert"] is False and p0["pin"] == "pin4"
