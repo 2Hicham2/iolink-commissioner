@@ -122,3 +122,27 @@ def test_get_propagates_unreachable_drivererror():
     import pytest
     with pytest.raises(DriverError):
         d.read_ports("1.2.3.4")
+
+def test_write_port_mode_uses_discovered_path():
+    calls = []
+    tree = _tree("tree_al1350.json")
+    def req(ip, adr, data=None, **kw):
+        if adr == "gettree":
+            return tree
+        calls.append((adr, data))
+        return {"data": {}}
+    d = AutoDriver(ip="1.2.3.4", request=req)
+    d.write_port_mode("1.2.3.4", 2, "IO-Link")
+    assert ("iolinkmaster/port[2]/mode/setdata", {"value": 3}) in calls
+
+def test_write_channel_invert_remote_io():
+    calls = []
+    tree = _tree("tree_al4042.json")
+    def req(ip, adr, data=None, **kw):
+        if adr == "gettree":
+            return tree
+        calls.append((adr, data))
+        return {"data": {}}
+    d = AutoDriver(ip="1.2.3.4", request=req)
+    d.write_channel("1.2.3.4", 1, {"invert": True})   # channel 1 = port[1]/pin4
+    assert ("io/port[1]/pin4/invert/setdata", {"newvalue": True}) in calls

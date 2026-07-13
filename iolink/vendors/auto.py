@@ -5,6 +5,7 @@ from iolink.models import PortInfo
 _DETECTORS = [detect_iolink_master, detect_remote_io]
 
 _MODE_INT_TO_LABEL = {0: "Disabled", 1: "DI", 2: "DO", 3: "IO-Link"}
+_MODE_LABEL_TO_INT = {"Disabled": 0, "DI": 1, "DO": 2, "IO-Link": 3}
 
 
 class AutoDriver:
@@ -85,3 +86,40 @@ class AutoDriver:
                     value="High" if val in (True, 1, "1", "High") else "Low",
                     invert=bool(inv) if inv is not None else None))
         return out
+
+    def write_port_mode(self, ip, port, mode):
+        prof = self._profile(ip)
+        if not prof or not prof.mode_path:
+            raise DriverError("mode_not_writable")
+        value = _MODE_LABEL_TO_INT.get(mode)
+        if value is None:
+            raise DriverError("bad_mode")
+        self._request(ip, prof.mode_path.format(i=port) + "/setdata", data={"value": value})
+
+    def write_port_name(self, ip, port, name):
+        prof = self._profile(ip)
+        if prof and prof.kind == "iolink_master" and prof.name_write_path:
+            import binascii
+            hexval = binascii.hexlify(name.encode("utf-8")).decode("ascii").upper()
+            self._request(ip, prof.name_write_path.format(i=port) + "/setdata",
+                          data={"index": 24, "subindex": 0, "value": hexval})
+        # remote-IO: name is an app-side label; no device write (no-op)
+
+    def write_port_unit(self, ip, port, unit):
+        raise DriverError("unit_not_writable")
+
+    def _channel_base(self, prof, channel):
+        # channels are laid out (pin4, pin2) per physical port, matching read order
+        phys = (channel - 1) // 2 + 1
+        pin = "pin4" if (channel - 1) % 2 == 0 else "pin2"
+        return f"io/port[{phys}]/{pin}"
+
+    def write_channel(self, ip, port, settings: dict):
+        prof = self._profile(ip)
+        if not prof or prof.kind != "remote_io":
+            raise DriverError("not_remote_io")
+        base = self._channel_base(prof, port)
+        for key, val in (settings or {}).items():
+            if val is None:
+                continue
+            self._request(ip, f"{base}/{key}/setdata", data={"newvalue": val})
