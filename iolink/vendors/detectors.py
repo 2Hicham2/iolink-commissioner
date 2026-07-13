@@ -32,3 +32,25 @@ def _count_indexed(paths: set[str], prefix: str) -> int:
         if m:
             seen.add(int(m.group(1)))
     return len(seen)
+
+
+from iolink.vendors.profile import DeviceProfile
+
+
+def detect_iolink_master(tree: dict) -> DeviceProfile | None:
+    paths = flatten_tree(tree)
+    ports = _count_indexed(paths, "iolinkmaster/port[")
+    if ports == 0:
+        return None
+    can_mode = any(re.match(r"iolinkmaster/port\[\d+\]/mode/setdata", p) for p in paths)
+    can_name = any("iolwriteacyclic/setdata" in p for p in paths)
+    return DeviceProfile(
+        kind="iolink_master",
+        port_count=ports,
+        capabilities={"can_write_mode": can_mode,
+                      "can_write_name": can_name,
+                      "can_write_unit": False},
+        mode_path="iolinkmaster/port[{i}]/mode" if can_mode else None,
+        productname_path="iolinkmaster/port[{i}]/iolinkdevice/productname",
+        name_write_path="iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic" if can_name else None,
+    )

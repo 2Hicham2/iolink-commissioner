@@ -29,3 +29,20 @@ def test_device_profile_is_frozen():
         assert False, "should be frozen"
     except dataclasses.FrozenInstanceError:
         pass
+
+def test_detect_iolink_master_from_al1350_tree():
+    from iolink.vendors.detectors import detect_iolink_master
+    p = detect_iolink_master(_load("tree_al1350.json"))
+    assert p is not None
+    assert p.kind == "iolink_master"
+    assert p.port_count == 2
+    assert p.capabilities["can_write_mode"] is True
+    assert p.capabilities["can_write_name"] is True
+    assert p.capabilities["can_write_unit"] is False
+    assert p.mode_path == "iolinkmaster/port[{i}]/mode"
+    assert p.productname_path == "iolinkmaster/port[{i}]/iolinkdevice/productname"
+    assert p.name_write_path == "iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
+
+def test_detect_iolink_master_returns_none_for_remote_io():
+    from iolink.vendors.detectors import detect_iolink_master
+    assert detect_iolink_master(_load("tree_al4042.json")) is None
