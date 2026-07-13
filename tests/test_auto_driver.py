@@ -11,6 +11,7 @@ def _tree(name):
 def _fake_request(mapping):
     # mapping: adr -> response dict. Raises for unknown adr.
     def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
         if adr == "gettree":
             return mapping["gettree"]
         raise KeyError(adr)
@@ -32,6 +33,7 @@ def test_probe_returns_none_when_no_detector_matches():
 def _fake_request_master():
     tree = _tree("tree_al1350.json")
     def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
         if adr == "gettree":
             return tree
         if adr.endswith("/mode/getdata"):
@@ -74,6 +76,7 @@ def _fake_request_remote():
         return True
 
     def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
         if adr == "gettree":
             return tree
         if adr.endswith("/digital_input/getdata"):
@@ -95,6 +98,7 @@ def test_read_ports_remote_io_channels():
 def _fake_request_remote_realerr():
     tree = _tree("tree_al4042.json")
     def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
         if adr == "gettree":
             return tree
         if adr.endswith("/digital_input/getdata"):
@@ -115,6 +119,7 @@ def test_read_ports_remote_io_skips_absent_pin_via_drivererror():
 
 def test_get_propagates_unreachable_drivererror():
     def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
         if adr == "gettree":
             return _tree("tree_al4042.json")
         raise DriverError("unreachable_connecttimeout")
@@ -127,6 +132,7 @@ def test_write_port_mode_uses_discovered_path():
     calls = []
     tree = _tree("tree_al1350.json")
     def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
         if adr == "gettree":
             return tree
         calls.append((adr, data))
@@ -139,10 +145,25 @@ def test_write_channel_invert_remote_io():
     calls = []
     tree = _tree("tree_al4042.json")
     def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
         if adr == "gettree":
             return tree
         calls.append((adr, data))
         return {"data": {}}
     d = AutoDriver(ip="1.2.3.4", request=req)
     d.write_channel("1.2.3.4", 1, {"invert": True})   # channel 1 = port[1]/pin4
-    assert ("io/port[1]/pin4/invert/setdata", {"newvalue": True}) in calls
+    assert ("io/port[1]/pin4/invert/setdata", {"newvalue": 1}) in calls
+
+def test_write_channel_maps_leaf_names_and_coerces():
+    calls = []
+    tree = _tree("tree_al4042.json")
+    def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
+        if adr == "gettree":
+            return tree
+        calls.append((adr, data))
+        return {"data": {}}
+    d = AutoDriver(ip="1.2.3.4", request=req)
+    d.write_channel("1.2.3.4", 1, {"debounce_ms": 5, "hold_level": "high"})
+    assert ("io/port[1]/pin4/debounce_time/setdata", {"newvalue": 5}) in calls
+    assert ("io/port[1]/pin4/hold_level/setdata", {"newvalue": 1}) in calls

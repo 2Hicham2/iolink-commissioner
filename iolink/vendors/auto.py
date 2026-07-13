@@ -20,7 +20,7 @@ class AutoDriver:
     def _profile(self, ip: str):
         if ip in self._cache:
             return self._cache[ip]
-        tree = self._request(ip, "gettree")
+        tree = self._req(ip, "gettree")
         prof = None
         for detect in _DETECTORS:
             prof = detect(tree)
@@ -40,9 +40,16 @@ class AutoDriver:
         prof = self._profile(self._ip) if self._ip else None
         return dict(prof.capabilities) if prof else {}
 
+    def _req(self, ip, adr, data=None):
+        """Send one IoT-Core request with a leading-slash adr, matching the
+        addressing the proven ifm/ifm_io drivers use on real hardware."""
+        if not adr.startswith("/"):
+            adr = "/" + adr
+        return self._request(ip, adr, data=data)
+
     def _get(self, ip, path):
         try:
-            return (self._request(ip, path + "/getdata").get("data") or {}).get("value")
+            return (self._req(ip, path + "/getdata").get("data") or {}).get("value")
         except DriverError as exc:
             if exc.status.startswith("unreachable"):
                 raise                 # device is down — don't mask as "absent"
@@ -94,21 +101,24 @@ class AutoDriver:
         value = _MODE_LABEL_TO_INT.get(mode)
         if value is None:
             raise DriverError("bad_mode")
-        self._request(ip, prof.mode_path.format(i=port) + "/setdata", data={"value": value})
+        self._req(ip, prof.mode_path.format(i=port) + "/setdata", data={"value": value})
 
     def write_port_name(self, ip, port, name):
         prof = self._profile(ip)
         if prof and prof.kind == "iolink_master" and prof.name_write_path:
             import binascii
             hexval = binascii.hexlify(name.encode("utf-8")).decode("ascii").upper()
-            self._request(ip, prof.name_write_path.format(i=port) + "/setdata",
+            self._req(ip, prof.name_write_path.format(i=port) + "/setdata",
                           data={"index": 24, "subindex": 0, "value": hexval})
         # remote-IO: name is an app-side label; no device write (no-op)
 
     def write_port_unit(self, ip, port, unit):
         raise DriverError("unit_not_writable")
 
-    def _channel_base(self, prof, channel):
+    _SETTABLE = {"invert": "invert", "debounce_ms": "debounce_time",
+                 "hold_time_ms": "hold_time", "hold_level": "hold_level"}
+
+    def _channel_base(self, channel):
         # channels are laid out (pin4, pin2) per physical port, matching read order
         phys = (channel - 1) // 2 + 1
         pin = "pin4" if (channel - 1) % 2 == 0 else "pin2"
@@ -118,8 +128,15 @@ class AutoDriver:
         prof = self._profile(ip)
         if not prof or prof.kind != "remote_io":
             raise DriverError("not_remote_io")
-        base = self._channel_base(prof, port)
-        for key, val in (settings or {}).items():
-            if val is None:
+        base = self._channel_base(port)
+        for key, leaf in self._SETTABLE.items():
+            if key not in (settings or {}) or settings[key] is None:
                 continue
-            self._request(ip, f"{base}/{key}/setdata", data={"newvalue": val})
+            v = settings[key]
+            if key == "invert":
+                v = 1 if v else 0
+            elif key == "hold_level":
+                v = 1 if str(v).lower() == "high" else 0
+            else:
+                v = int(v)
+            self._req(ip, f"{base}/{leaf}/setdata", data={"newvalue": v})
