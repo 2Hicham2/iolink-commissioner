@@ -1,6 +1,7 @@
 import json, pathlib
 from iolink.vendors.auto import AutoDriver
 from iolink.models import PortInfo
+from iolink.vendors.base import DriverError
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -90,3 +91,34 @@ def test_read_ports_remote_io_channels():
     # port[1] has pin4 + pin2 (2 channels), port[2] has pin4 only (1) -> 3 channels
     assert len(ports) == 3
     assert {p.pin for p in ports} <= {"pin4", "pin2"}
+
+def _fake_request_remote_realerr():
+    tree = _tree("tree_al4042.json")
+    def req(ip, adr, data=None, **kw):
+        if adr == "gettree":
+            return tree
+        if adr.endswith("/digital_input/getdata"):
+            # real device: absent pin path -> non-200 code -> DriverError("iot_404")
+            if "port[2]/pin2" in adr:
+                raise DriverError("iot_404")
+            return {"data": {"value": True}}
+        if adr.endswith("/invert/getdata"):
+            return {"data": {"value": 0}}
+        raise DriverError("iot_404")
+    return req
+
+def test_read_ports_remote_io_skips_absent_pin_via_drivererror():
+    d = AutoDriver(ip="1.2.3.4", request=_fake_request_remote_realerr())
+    ports = d.read_ports("1.2.3.4")
+    # port[1] pin4+pin2, port[2] pin4 only (pin2 -> DriverError skip) = 3 channels
+    assert len(ports) == 3
+
+def test_get_propagates_unreachable_drivererror():
+    def req(ip, adr, data=None, **kw):
+        if adr == "gettree":
+            return _tree("tree_al4042.json")
+        raise DriverError("unreachable_connecttimeout")
+    d = AutoDriver(ip="1.2.3.4", request=req)
+    import pytest
+    with pytest.raises(DriverError):
+        d.read_ports("1.2.3.4")

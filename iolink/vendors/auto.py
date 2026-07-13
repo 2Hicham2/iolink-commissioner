@@ -42,8 +42,12 @@ class AutoDriver:
     def _get(self, ip, path):
         try:
             return (self._request(ip, path + "/getdata").get("data") or {}).get("value")
+        except DriverError as exc:
+            if exc.status.startswith("unreachable"):
+                raise                 # device is down — don't mask as "absent"
+            return None               # device answered, but this path/code isn't available
         except KeyError:
-            return None
+            return None               # test-fake convention for an unknown path
 
     def read_ports(self, ip: str):
         prof = self._profile(ip)
@@ -56,7 +60,7 @@ class AutoDriver:
     def _read_master(self, ip, prof):
         out = []
         for i in range(1, prof.port_count + 1):
-            dev = self._get(ip, prof.productname_path.format(i=i)) or "" if prof.productname_path else ""
+            dev = (self._get(ip, prof.productname_path.format(i=i)) or "") if prof.productname_path else ""
             raw = self._get(ip, prof.mode_path.format(i=i)) if prof.mode_path else None
             try:
                 mode = _MODE_INT_TO_LABEL.get(int(raw), str(raw))
