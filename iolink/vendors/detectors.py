@@ -18,3 +18,17 @@ def flatten_tree(resp: dict) -> set[str]:
     for child in root.get("subs", []) or []:
         walk(child, "")
     return paths
+
+
+import re
+
+
+def _count_indexed(paths: set[str], prefix: str) -> int:
+    """Count distinct port[N] indices among paths beginning with `prefix`."""
+    seen: set[int] = set()
+    pat = re.compile(re.escape(prefix) + r"(\d+)\]")
+    for p in paths:
+        m = pat.match(p)
+        if m:
+            seen.add(int(m.group(1)))
+    return len(seen)
