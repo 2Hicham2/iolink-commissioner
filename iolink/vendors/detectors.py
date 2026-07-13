@@ -54,3 +54,18 @@ def detect_iolink_master(tree: dict) -> DeviceProfile | None:
         productname_path="iolinkmaster/port[{i}]/iolinkdevice/productname",
         name_write_path="iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic" if can_name else None,
     )
+
+
+def detect_remote_io(tree: dict) -> DeviceProfile | None:
+    paths = flatten_tree(tree)
+    ports = _count_indexed(paths, "io/port[")
+    if ports == 0:
+        return None
+    can_invert = any(re.search(r"io/port\[\d+\]/pin[24]/invert/setdata", p) for p in paths)
+    return DeviceProfile(
+        kind="remote_io",
+        port_count=ports,
+        capabilities={"kind": "remote_io", "can_write_name": True,
+                      "can_write_invert": can_invert,
+                      "can_write_debounce": True, "can_write_hold": True},
+    )

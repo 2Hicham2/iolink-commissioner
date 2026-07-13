@@ -46,3 +46,16 @@ def test_detect_iolink_master_from_al1350_tree():
 def test_detect_iolink_master_returns_none_for_remote_io():
     from iolink.vendors.detectors import detect_iolink_master
     assert detect_iolink_master(_load("tree_al4042.json")) is None
+
+def test_detect_remote_io_from_al4042_tree():
+    from iolink.vendors.detectors import detect_remote_io
+    p = detect_remote_io(_load("tree_al4042.json"))
+    assert p is not None
+    assert p.kind == "remote_io"
+    assert p.port_count == 2
+    assert p.capabilities["kind"] == "remote_io"
+    assert p.capabilities["can_write_invert"] is True
+
+def test_detect_remote_io_returns_none_for_master():
+    from iolink.vendors.detectors import detect_remote_io
+    assert detect_remote_io(_load("tree_al1350.json")) is None
