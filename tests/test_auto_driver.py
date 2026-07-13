@@ -1,5 +1,6 @@
 import json, pathlib
 from iolink.vendors.auto import AutoDriver
+from iolink.models import PortInfo
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
@@ -26,3 +27,66 @@ def test_probe_returns_none_when_no_detector_matches():
     empty = {"data": {"identifier": "x", "type": "device", "subs": []}}
     d = AutoDriver(ip="1.2.3.4", request=_fake_request({"gettree": empty}))
     assert d.probe("1.2.3.4") is None
+
+def _fake_request_master():
+    tree = _tree("tree_al1350.json")
+    def req(ip, adr, data=None, **kw):
+        if adr == "gettree":
+            return tree
+        if adr.endswith("/mode/getdata"):
+            return {"data": {"value": 3}}          # 3 = IO-Link
+        if adr.endswith("/productname/getdata"):
+            return {"data": {"value": "TA2105"}}
+        raise KeyError(adr)
+    return req
+
+def test_read_ports_master_shape():
+    d = AutoDriver(ip="1.2.3.4", request=_fake_request_master())
+    ports = d.read_ports("1.2.3.4")
+    assert [p.port for p in ports] == [1, 2]
+    assert ports[0].connected_device == "TA2105"
+    assert ports[0].mode == "IO-Link"
+
+def _fake_request_remote():
+    tree = _tree("tree_al4042.json")
+
+    def path_exists_in_tree(adr):
+        """Check if adr path exists in the tree structure."""
+        # Remove "/getdata" suffix
+        if adr.endswith("/getdata"):
+            path = adr[:-len("/getdata")]
+        else:
+            path = adr
+
+        parts = path.split("/")
+        node = tree.get("data", {})
+        for part in parts:
+            subs = node.get("subs", [])
+            found = False
+            for sub in subs:
+                if sub.get("identifier") == part:
+                    node = sub
+                    found = True
+                    break
+            if not found:
+                return False
+        return True
+
+    def req(ip, adr, data=None, **kw):
+        if adr == "gettree":
+            return tree
+        if adr.endswith("/digital_input/getdata"):
+            if path_exists_in_tree(adr):
+                return {"data": {"value": True}}
+        if adr.endswith("/invert/getdata"):
+            if path_exists_in_tree(adr):
+                return {"data": {"value": 0}}
+        raise KeyError(adr)
+    return req
+
+def test_read_ports_remote_io_channels():
+    d = AutoDriver(ip="1.2.3.4", request=_fake_request_remote())
+    ports = d.read_ports("1.2.3.4")
+    # port[1] has pin4 + pin2 (2 channels), port[2] has pin4 only (1) -> 3 channels
+    assert len(ports) == 3
+    assert {p.pin for p in ports} <= {"pin4", "pin2"}
