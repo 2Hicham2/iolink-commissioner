@@ -57,7 +57,7 @@
   },
   {
     "brand": "ifm", "model": "AL4042", "is_master": false, "port_count": 8,
-    "driver": "ifm_io", "oui": "00:02:01", "type_pattern": "AL404\\d",
+    "driver": "auto", "oui": "00:02:01", "type_pattern": "AL404\\d",
     "kind": "remote_io", "source": "bundled"
   },
   {

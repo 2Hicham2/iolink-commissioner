@@ -62,10 +62,13 @@ def detect_remote_io(tree: dict) -> DeviceProfile | None:
     if ports == 0:
         return None
     can_invert = any(re.search(r"io/port\[\d+\]/pin[24]/invert/setdata", p) for p in paths)
+    can_ip = any("fieldbussetup/network/ipaddress/setdata" in p for p in paths)
     return DeviceProfile(
         kind="remote_io",
         port_count=ports,
         capabilities={"kind": "remote_io", "can_write_name": True,
+                      "can_write_unit": False, "can_write_mode": False,
                       "can_write_invert": can_invert,
-                      "can_write_debounce": True, "can_write_hold": True},
+                      "can_write_debounce": True, "can_write_hold": True,
+                      "can_write_ip": can_ip},
     )

@@ -60,5 +60,5 @@ def test_al4042_classifies_as_remote_io():
     dev = RawDevice(mac="00:02:01:70:15:5b", type_string="AL4042",
                     vendor_id=None, device_id=None)
     c = classify(dev, cat)
-    assert c.brand == "ifm" and c.driver == "ifm_io" and c.kind == "remote_io"
+    assert c.brand == "ifm" and c.driver == "auto" and c.kind == "remote_io"
     assert c.port_count == 8

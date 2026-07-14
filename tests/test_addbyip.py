@@ -19,7 +19,7 @@ def test_add_by_ip_stores_remote_io_master(tmp_path):
     inv = Inventory(str(tmp_path / "t.db"))
     svc = AddByIpService(Catalog.load_default(), inv, drivers=[FakeIfmIo()])
     m = svc.add("192.168.1.250")
-    assert m.kind == "remote_io" and m.driver == "ifm_io"
+    assert m.kind == "remote_io" and m.driver == "auto"
     assert m.ip == "192.168.1.250" and m.mac == "00:02:01:70:15:5B"
     assert m.port_count == 8
     assert inv.get("00:02:01:70:15:5B") is not None

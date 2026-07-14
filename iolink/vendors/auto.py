@@ -1,3 +1,5 @@
+import time
+
 from iolink.vendors.base import DriverError, iot_request
 from iolink.vendors.detectors import detect_iolink_master, detect_remote_io
 from iolink.models import PortInfo
@@ -88,10 +90,16 @@ class AutoDriver:
                     continue                       # this pin not present on this port
                 ch += 1
                 inv = self._get(ip, f"{base}/invert")
+                deb = self._get(ip, f"{base}/debounce_time")
+                ht = self._get(ip, f"{base}/hold_time")
+                hl = self._get(ip, f"{base}/hold_level")
                 out.append(PortInfo(
                     port=ch, phys_port=phys, pin=pin,
                     value="High" if val in (True, 1, "1", "High") else "Low",
-                    invert=bool(inv) if inv is not None else None))
+                    invert=bool(int(inv)) if inv is not None else None,
+                    debounce_ms=int(deb) if deb is not None else None,
+                    hold_time_ms=int(ht) if ht is not None else None,
+                    hold_level=("high" if int(hl) == 1 else "low") if hl is not None else None))
         return out
 
     def write_port_mode(self, ip, port, mode):
@@ -140,3 +148,33 @@ class AutoDriver:
             else:
                 v = int(v)
             self._req(ip, f"{base}/{leaf}/setdata", data={"newvalue": v})
+
+    def blink(self, ip: str, pulses: int = 6, interval: float = 0.5) -> None:
+        """Flash the module status LED via the IoT-Core 'signal' service.
+        One call is too brief to notice, so fire a short burst."""
+        for i in range(max(1, pulses)):
+            self._req(ip, "firmware/signal")
+            if i < pulses - 1:
+                time.sleep(interval)
+
+    def identify(self, ip: str) -> dict:
+        product = self._get(ip, "deviceinfo/productcode")
+        vendor = self._get(ip, "deviceinfo/vendor")
+        mac = self._get(ip, "fieldbussetup/network/macaddress")
+        try:
+            prof = self._profile(ip)
+        except Exception:
+            prof = None
+        return {"mac": mac, "product_code": product, "vendor": vendor,
+                "type_string": product,
+                "port_count": prof.port_count if prof else None}
+
+    def set_ip(self, ip: str, new_ip: str, netmask: str = "255.255.255.0",
+               gateway: str = "", permanent: bool = True) -> None:
+        base = "fieldbussetup/network"
+        self._req(ip, f"{base}/ipaddress/setdata", data={"newvalue": new_ip})
+        self._req(ip, f"{base}/subnetmask/setdata", data={"newvalue": netmask})
+        if gateway:
+            self._req(ip, f"{base}/ipdefaultgateway/setdata",
+                      data={"newvalue": gateway})
+        self._req(ip, f"{base}/setblock")
