@@ -14,6 +14,26 @@ def test_vendor_device_id_match_is_confirmed():
     assert c.brand == "ifm" and c.port_count == 8 and c.driver == "ifm"
 
 
+def test_dcp_family_string_classifies_al1590():
+    # DCP reports the product via pnio_dcp's `family`, e.g. "ifm IO-Link Master
+    # AL1590" (NOT a bare model). The catalog must match on that full string and
+    # route the new master to the self-describing AutoDriver.
+    dev = RawDevice(mac="00:02:01:10:c1:a7",
+                    type_string="ifm IO-Link Master AL1590")
+    c = classify(dev, _cat())
+    assert c.model == "AL1590" and c.driver == "auto"
+    assert c.classification == Classification.LIKELY_MASTER
+
+
+def test_dcp_family_string_classifies_existing_ifm_master():
+    # Regression: the DCP family string must also match the existing anchored-
+    # pattern models (previously "^AL132" only matched a bare "AL1320").
+    dev = RawDevice(mac="00:02:01:aa:bb:cc",
+                    type_string="ifm IO-Link Master AL1320")
+    c = classify(dev, _cat())
+    assert c.model == "AL1320" and c.port_count == 4
+
+
 def test_oui_only_match_is_likely():
     dev = RawDevice(mac="00:0e:8c:11:22:33", type_string="weird")
     c = classify(dev, _cat())

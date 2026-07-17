@@ -18,8 +18,8 @@ class DcpDriver:
                 ip=getattr(d, "IP", "") or "",
                 netmask=getattr(d, "Netmask", "") or "",
                 gateway=getattr(d, "Gateway", "") or "",
-                name=getattr(d, "NameOfStation", "") or "",
-                type_string=getattr(d, "name", "") or "",
+                name=getattr(d, "name_of_station", "") or "",
+                type_string=getattr(d, "family", "") or "",
                 source="dcp",
             ))
         return out
