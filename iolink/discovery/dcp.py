@@ -25,9 +25,8 @@ class DcpDriver:
         return out
 
     def set_ip(self, mac, ip, netmask, gateway, permanent=True) -> None:
-        device = next(d for d in self._dcp.identify_all() if d.MAC == mac)
-        self._dcp.set_ip_address(device, [ip, netmask, gateway], store_permanent=permanent)
+        # pnio_dcp set_ip_address/blink take the MAC string, not a Device object.
+        self._dcp.set_ip_address(mac, [ip, netmask, gateway], store_permanent=permanent)
 
     def blink(self, mac) -> None:
-        device = next(d for d in self._dcp.identify_all() if d.MAC == mac)
-        self._dcp.blink(device)
+        self._dcp.blink(mac)
