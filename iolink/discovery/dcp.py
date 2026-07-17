@@ -26,6 +26,10 @@ class DcpDriver:
 
     def set_ip(self, mac, ip, netmask, gateway, permanent=True) -> None:
         # pnio_dcp set_ip_address/blink take the MAC string, not a Device object.
+        # pnio_dcp requires all three fields to be valid IPs; a blank netmask or
+        # gateway (common in the UI) would raise "invalid length", so default them.
+        netmask = netmask or "255.255.255.0"
+        gateway = gateway or "0.0.0.0"
         self._dcp.set_ip_address(mac, [ip, netmask, gateway], store_permanent=permanent)
 
     def blink(self, mac) -> None:
