@@ -1,0 +1,453 @@
+{
+  "cid": 1,
+  "code": 200,
+  "adr": "gettree",
+  "data": {
+    "identifier": "00-02-01-10-C1-AA",
+    "type": "device",
+    "subs": [
+      {
+        "identifier": "iolinkmaster",
+        "type": "structure",
+        "subs": [
+          {
+            "identifier": "numberofports",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "getdata",
+                "type": "service"
+              }
+            ]
+          },
+          {
+            "identifier": "port[1]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "identifier": "port[2]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "identifier": "port[3]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "identifier": "port[4]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "identifier": "port[5]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "identifier": "port[6]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "identifier": "port[7]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "identifier": "port[8]",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "mode",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "getdata",
+                    "type": "service"
+                  },
+                  {
+                    "identifier": "setdata",
+                    "type": "service"
+                  }
+                ]
+              },
+              {
+                "identifier": "iolinkdevice",
+                "type": "structure",
+                "subs": [
+                  {
+                    "identifier": "productname",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  {
+                    "identifier": "applicationspecifictag",
+                    "type": "structure",
+                    "subs": [
+                      {
+                        "identifier": "getdata",
+                        "type": "service"
+                      },
+                      {
+                        "identifier": "setdata",
+                        "type": "service"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "deviceinfo",
+        "type": "structure",
+        "subs": [
+          {
+            "identifier": "productcode",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "getdata",
+                "type": "service"
+              }
+            ]
+          },
+          {
+            "identifier": "vendor",
+            "type": "structure",
+            "subs": [
+              {
+                "identifier": "getdata",
+                "type": "service"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

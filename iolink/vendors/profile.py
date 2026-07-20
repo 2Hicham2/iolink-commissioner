@@ -10,3 +10,4 @@ class DeviceProfile:
     mode_path: str | None = None               # "iolinkmaster/port[{i}]/mode"
     productname_path: str | None = None        # "iolinkmaster/port[{i}]/iolinkdevice/productname"
     name_write_path: str | None = None         # "iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
+    name_write_kind: str | None = None         # "appspecifictag" | "iolwriteacyclic" | None

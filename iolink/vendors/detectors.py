@@ -43,16 +43,30 @@ def detect_iolink_master(tree: dict) -> DeviceProfile | None:
     if ports == 0:
         return None
     can_mode = any(re.match(r"iolinkmaster/port\[\d+\]/mode/setdata", p) for p in paths)
-    can_name = any("iolwriteacyclic/setdata" in p for p in paths)
+    has_appspecifictag = any(
+        re.search(r"iolinkmaster/port\[\d+\]/iolinkdevice/applicationspecifictag/setdata", p)
+        for p in paths)
+    has_iolwrite = any("iolwriteacyclic/setdata" in p for p in paths)
+    # Prefer applicationspecifictag (plain string, simpler) when both exist.
+    if has_appspecifictag:
+        name_write_kind = "appspecifictag"
+        name_write_path = "iolinkmaster/port[{i}]/iolinkdevice/applicationspecifictag"
+    elif has_iolwrite:
+        name_write_kind = "iolwriteacyclic"
+        name_write_path = "iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
+    else:
+        name_write_kind = None
+        name_write_path = None
     return DeviceProfile(
         kind="iolink_master",
         port_count=ports,
         capabilities={"can_write_mode": can_mode,
-                      "can_write_name": can_name,
+                      "can_write_name": name_write_kind is not None,
                       "can_write_unit": False},
         mode_path="iolinkmaster/port[{i}]/mode" if can_mode else None,
         productname_path="iolinkmaster/port[{i}]/iolinkdevice/productname",
-        name_write_path="iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic" if can_name else None,
+        name_write_path=name_write_path,
+        name_write_kind=name_write_kind,
     )
 
 

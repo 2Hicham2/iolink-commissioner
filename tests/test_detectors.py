@@ -59,3 +59,19 @@ def test_detect_remote_io_from_al4042_tree():
 def test_detect_remote_io_returns_none_for_master():
     from iolink.vendors.detectors import detect_remote_io
     assert detect_remote_io(_load("tree_al1350.json")) is None
+
+def test_detect_master_appspecifictag_name_write_al1590():
+    from iolink.vendors.detectors import detect_iolink_master
+    p = detect_iolink_master(_load("tree_al1590.json"))
+    assert p is not None
+    assert p.kind == "iolink_master"
+    assert p.port_count == 8
+    assert p.capabilities["can_write_name"] is True
+    assert p.name_write_kind == "appspecifictag"
+    assert p.name_write_path == "iolinkmaster/port[{i}]/iolinkdevice/applicationspecifictag"
+
+def test_detect_master_iolwriteacyclic_name_write_al1350():
+    from iolink.vendors.detectors import detect_iolink_master
+    p = detect_iolink_master(_load("tree_al1350.json"))
+    assert p.name_write_kind == "iolwriteacyclic"
+    assert p.name_write_path == "iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
