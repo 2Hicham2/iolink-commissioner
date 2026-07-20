@@ -2,6 +2,7 @@ from dataclasses import asdict
 
 from iolink.inventory import Inventory
 from iolink.models import Port
+from iolink.vendors.base import DriverError
 
 
 class PortError(Exception):
@@ -26,8 +27,14 @@ class PortService:
     def read_ports(self, mac: str) -> dict:
         m = self._master(mac)
         driver = self._lookup(m.driver, m.ip)
+        try:
+            live = driver.read_ports(m.ip)
+        except DriverError as exc:
+            reason = ("unreachable" if exc.status.startswith("unreachable")
+                      else "no_selfdescribing_interface")
+            return {"driver": m.driver, "capabilities": {},
+                    "configurable": False, "reason": reason, "ports": []}
         stored = {p.port: p for p in self._inv.list_ports(mac)}
-        live = driver.read_ports(m.ip)
         ports = []
         for pi in live:
             s = stored.get(pi.port)
@@ -43,7 +50,7 @@ class PortService:
             self._inv.upsert_port(p)
             ports.append(asdict(p))
         return {"driver": m.driver, "capabilities": driver.capabilities(),
-                "ports": ports}
+                "configurable": True, "ports": ports}
 
     def set_port(self, mac: str, port: int, name: str, unit: str,
                  mode: str = "", settings: dict | None = None) -> dict:

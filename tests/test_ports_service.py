@@ -153,6 +153,33 @@ def test_set_port_remote_io_writes_channel(tmp_path):
     assert calls["name"] == "Guard"
 
 
+def test_read_ports_not_configurable_when_driver_unrecognized(tmp_path):
+    from iolink.vendors.base import DriverError
+    class NoSelfDescribe:
+        def capabilities(self): return {}
+        def read_ports(self, ip): raise DriverError("unrecognized")
+    inv, svc = _svc(tmp_path, NoSelfDescribe())
+    res = svc.read_ports("AA:01")
+    assert res["configurable"] is False
+    assert res["reason"] == "no_selfdescribing_interface"
+    assert res["ports"] == []
+
+def test_read_ports_not_configurable_when_unreachable(tmp_path):
+    from iolink.vendors.base import DriverError
+    class Down:
+        def capabilities(self): return {}
+        def read_ports(self, ip): raise DriverError("unreachable_connecterror")
+    inv, svc = _svc(tmp_path, Down())
+    res = svc.read_ports("AA:01")
+    assert res["configurable"] is False
+    assert res["reason"] == "unreachable"
+
+def test_read_ports_configurable_true_for_normal_master(tmp_path):
+    inv, svc = _svc(tmp_path, FakeVendor())
+    res = svc.read_ports("AA:01")
+    assert res["configurable"] is True
+
+
 def test_read_ports_remote_io_returns_live_fields(tmp_path):
     from iolink.inventory import Inventory
     from iolink.ports import PortService
