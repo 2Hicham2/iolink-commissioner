@@ -52,6 +52,10 @@ export const mockApi = {
     const m = find(mac);
     if (!m) return err(404, "not_found");
     if (!m.ip) return err(409, "no_ip");
+    if (m.interface_role === "fieldbus") {
+      return ok({ driver: m.driver, capabilities: {}, configurable: false,
+        reason: "no_selfdescribing_interface", ports: [] });
+    }
     const st = portsState[mac] || {};
 
     if (m.kind === "remote_io") {
@@ -73,6 +77,7 @@ export const mockApi = {
         driver: m.driver,
         capabilities: { kind: "remote_io", can_write_name: true, can_write_invert: true,
           can_write_debounce: true, can_write_hold: true },
+        configurable: true,
         ports,
       });
     }
@@ -92,6 +97,7 @@ export const mockApi = {
     return ok({
       driver: m.driver,
       capabilities: { can_write_name: true, can_write_unit: false, can_write_mode: true },
+      configurable: true,
       ports,
     });
   },

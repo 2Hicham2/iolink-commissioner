@@ -7,6 +7,7 @@ import PortConfigPanel from "./PortConfigPanel.jsx";
 import DiChannelPanel from "./DiChannelPanel.jsx";
 import M12Connector from "./M12Connector.jsx";
 import M12DiConnector from "./M12DiConnector.jsx";
+import NotConfigurable from "./NotConfigurable.jsx";
 
 export default function ConnectorView({ master, onBack, flash, onRename }) {
   const [data, setData] = useState(null);
@@ -34,6 +35,16 @@ export default function ConnectorView({ master, onBack, flash, onRename }) {
   if (!data) return (
     <section className="card"><div className="loading"><span className="spinner"></span>
       <span>Chargement des ports…</span></div></section>
+  );
+
+  if (data.configurable === false) return (
+    <section className="card" style={{ padding: 16 }}>
+      <button className="btn-ghost" onClick={onBack}><ArrowLeft size={15} /> Inventaire</button>
+      <div className="muted mono" style={{ fontSize: 12, margin: "6px 0 12px" }}>
+        {master.brand} {master.model} · {master.ip}
+      </div>
+      <NotConfigurable reason={data.reason} />
+    </section>
   );
 
   const ports = data.ports;
