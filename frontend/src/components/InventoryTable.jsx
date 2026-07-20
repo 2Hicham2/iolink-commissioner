@@ -2,6 +2,7 @@ import { useState } from "react";
 import { conflictIps, statusOf } from "../lib/validation.js";
 import { MapPin, Network, Plug, Pencil, ArrowRight } from "lucide-react";
 import { PORT_COUNTS } from "../constants.js";
+import InterfaceBadge from "./InterfaceBadge.jsx";
 
 export default function InventoryTable({ masters, onEditIp, onBlink, onPorts, onRename, onPortCount }) {
   if (masters.length === 0) return null;
@@ -68,7 +69,10 @@ function Row({ m, conflicts, onEditIp, onBlink, onPorts, onRename, onPortCount }
         )}
         <div className="master-mac mono">{m.mac}</div>
       </td>
-      <td>{((m.brand || "") + " " + (m.model || "")).trim() || "—"}</td>
+      <td>
+        {((m.brand || "") + " " + (m.model || "")).trim() || "—"}
+        <InterfaceBadge role={m.interface_role} />
+      </td>
       <td className={"mono " + (conf ? "ip-conflict" : "")}>{m.ip || "—"}{conf ? " ⚠" : ""}</td>
       <td>
         <select className="portcount-select" aria-label="Nombre de ports"

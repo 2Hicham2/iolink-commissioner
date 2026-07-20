@@ -5,19 +5,19 @@ const masters = [
   { mac: "00:02:01:00:00:AA", classification: "likely_master", brand: "ifm",
     model: "AL1320", driver: "ifm", ip: "192.168.1.11", netmask: "255.255.255.0",
     gateway: "", name: "Convoyeur entrée", port_count: 4, line: "",
-    machine: "", online: true, last_seen: "" },
+    machine: "", online: true, last_seen: "", interface_role: "iot" },
   { mac: "00:0e:8c:00:00:BB", classification: "likely_master", brand: "Balluff",
     model: "BNI0006 (6-port)", driver: "balluff", ip: "192.168.1.12",
     netmask: "255.255.255.0", gateway: "", name: "Poste soudure", port_count: 6,
-    line: "", machine: "", online: true, last_seen: "" },
+    line: "", machine: "", online: true, last_seen: "", interface_role: "fieldbus" },
   { mac: "00:02:01:00:00:CC", classification: "confirmed_master", brand: "ifm",
     model: "AL1350", driver: "ifm", ip: "192.168.1.13", netmask: "255.255.255.0",
     gateway: "", name: "Palettiseur", port_count: 8, line: "",
-    machine: "", online: true, last_seen: "" },
+    machine: "", online: true, last_seen: "", interface_role: "single" },
   { mac: "00:07:46:00:00:DD", classification: "likely_master", brand: "Turck",
     model: "TBEN-L16", driver: "turck", ip: "192.168.1.14", netmask: "255.255.255.0",
     gateway: "", name: "Contrôle qualité", port_count: 16, line: "",
-    machine: "", online: true, last_seen: "" },
+    machine: "", online: true, last_seen: "", interface_role: "single" },
 ];
 
 const DEVICE_BY_PORT = { 1: "TA2105 température", 2: "PN7070 pression" };
@@ -129,7 +129,7 @@ export const mockApi = {
       classification: "other_device", kind: "remote_io", brand: "ifm", model: "AL4042",
       driver: "ifm_io", ip, netmask: "255.255.255.0", gateway: "",
       name: `remote-io-${masters.length + 1}`,
-      port_count: 8, line: "", machine: "", online: true, last_seen: "",
+      port_count: 8, line: "", machine: "", online: true, last_seen: "", interface_role: "single",
     };
     masters.push(m);
     return ok(m);
