@@ -42,8 +42,9 @@ class GenericDriver:
             ))
         return out
 
-    def write_port_name(self, ip: str, port: int, name: str) -> None:
+    def write_port_name(self, ip: str, port: int, name: str) -> bool:
         self._do("put", f"http://{ip}/iolink/ports/{port}/tag", json={"tag": name})
+        return True
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         raise NotImplementedError("generic driver cannot write unit")

@@ -167,3 +167,54 @@ def test_write_channel_maps_leaf_names_and_coerces():
     d.write_channel("1.2.3.4", 1, {"debounce_ms": 5, "hold_level": "high"})
     assert ("io/port[1]/pin4/debounce_time/setdata", {"newvalue": 5}) in calls
     assert ("io/port[1]/pin4/hold_level/setdata", {"newvalue": 1}) in calls
+
+def _fake_request_al1590(record):
+    tree = _tree("tree_al1590.json")
+    def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
+        if adr == "gettree":
+            return tree
+        if adr.endswith("/applicationspecifictag/setdata"):
+            record.append((adr, data))
+            return {"code": 200}
+        raise KeyError(adr)
+    return req
+
+def test_write_port_name_appspecifictag_posts_plain_value():
+    rec = []
+    d = AutoDriver(ip="1.2.3.4", request=_fake_request_al1590(rec))
+    ok = d.write_port_name("1.2.3.4", 8, "Conveyor")
+    assert ok is True
+    adr, data = rec[0]
+    assert adr == "iolinkmaster/port[8]/iolinkdevice/applicationspecifictag/setdata"
+    assert data == {"value": "Conveyor"}
+
+def test_write_port_name_soft_fails_on_503():
+    tree = _tree("tree_al1590.json")
+    def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
+        if adr == "gettree":
+            return tree
+        raise DriverError("iot_503")
+    d = AutoDriver(ip="1.2.3.4", request=req)
+    assert d.write_port_name("1.2.3.4", 8, "Conveyor") is False   # no raise
+
+def test_write_port_name_iolwriteacyclic_still_hex():
+    rec = []
+    tree = _tree("tree_al1350.json")
+    def req(ip, adr, data=None, **kw):
+        adr = adr.lstrip("/")
+        if adr == "gettree":
+            return tree
+        if adr.endswith("/iolwriteacyclic/setdata"):
+            rec.append((adr, data)); return {"code": 200}
+        raise KeyError(adr)
+    d = AutoDriver(ip="1.2.3.4", request=req)
+    ok = d.write_port_name("1.2.3.4", 1, "AB")
+    assert ok is True
+    adr, data = rec[0]
+    assert data["index"] == 24 and data["value"] == "4142"   # "AB" hex
+
+def test_write_port_name_returns_false_for_remote_io():
+    d = AutoDriver(ip="1.2.3.4", request=_fake_request({"gettree": _tree("tree_al4042.json")}))
+    assert d.write_port_name("1.2.3.4", 1, "x") is False

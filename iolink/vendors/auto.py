@@ -111,14 +111,27 @@ class AutoDriver:
             raise DriverError("bad_mode")
         self._req(ip, prof.mode_path.format(i=port) + "/setdata", data={"value": value})
 
-    def write_port_name(self, ip, port, name):
+    def write_port_name(self, ip, port, name) -> bool:
+        """Write the port name to the device. Returns True on a real device
+        write, False when there is nothing to write on the device (remote-IO
+        app label, or no name-write path) or the port is empty (IoT-Core 503).
+        Never raises for a 503 — an empty/non-IO-Link port is a soft failure."""
         prof = self._profile(ip)
-        if prof and prof.kind == "iolink_master" and prof.name_write_path:
-            import binascii
-            hexval = binascii.hexlify(name.encode("utf-8")).decode("ascii").upper()
-            self._req(ip, prof.name_write_path.format(i=port) + "/setdata",
-                          data={"index": 24, "subindex": 0, "value": hexval})
-        # remote-IO: name is an app-side label; no device write (no-op)
+        if not prof or prof.kind != "iolink_master" or not prof.name_write_path:
+            return False   # remote-IO / no device-side name → app label only
+        adr = prof.name_write_path.format(i=port) + "/setdata"
+        try:
+            if prof.name_write_kind == "appspecifictag":
+                self._req(ip, adr, data={"value": name})
+            else:  # iolwriteacyclic (index 24, hex)
+                import binascii
+                hexval = binascii.hexlify(name.encode("utf-8")).decode("ascii").upper()
+                self._req(ip, adr, data={"index": 24, "subindex": 0, "value": hexval})
+        except DriverError as exc:
+            if "503" in exc.status:
+                return False   # no IO-Link device connected on this port
+            raise
+        return True
 
     def write_port_unit(self, ip, port, unit):
         raise DriverError("unit_not_writable")

@@ -58,13 +58,14 @@ class IfmDriver:
                                   mode=mode_label, name=tag))
         return ports
 
-    def write_port_name(self, ip: str, port: int, name: str) -> None:
+    def write_port_name(self, ip: str, port: int, name: str) -> bool:
         hexval = binascii.hexlify(name.encode("utf-8")).decode("ascii").upper()
         self._req(
             ip,
             f"/iolinkmaster/port[{port}]/iolinkdevice/iolwriteacyclic/setdata",
             data={"index": 24, "subindex": 0, "value": hexval},
         )
+        return True
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         raise NotImplementedError("ifm unit derives from IODD; not writable")

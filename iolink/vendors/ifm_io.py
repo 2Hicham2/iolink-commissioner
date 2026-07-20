@@ -101,9 +101,9 @@ class IfmIoDriver:
                 v = int(v)
             self._set(ip, phys, pin, leaf, v)
 
-    def write_port_name(self, ip: str, port: int, name: str) -> None:
+    def write_port_name(self, ip: str, port: int, name: str) -> bool:
         # DI channels have no per-channel device tag; name is stored app-side.
-        return None
+        return False
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         raise NotImplementedError("remote_io channels have no engineering unit")
