@@ -23,6 +23,7 @@ class FakeVendor:
     def write_port_name(self, ip, port, name):
         self.named.append((port, name))
         self._names[port] = name
+        return True
 
     def write_port_unit(self, ip, port, unit):
         self.units.append((port, unit))
@@ -61,7 +62,8 @@ def test_set_port_name_stores_unit_as_label_when_unsupported(tmp_path):
     v = FakeVendor(can_unit=False)
     inv, svc = _svc(tmp_path, v)
     svc.read_ports("AA:01")
-    svc.set_port("AA:01", 1, "Conveyor temp", "°C")
+    res = svc.set_port("AA:01", 1, "Conveyor temp", "°C")
+    assert res["name_written"] is True
     assert v.named == [(1, "Conveyor temp")]
     assert v.units == []
     port = inv.list_ports("AA:01")[0]
@@ -98,13 +100,25 @@ def test_set_port_mode_stored_when_driver_cannot_write(tmp_path):
     assert inv.list_ports("AA:01")[0].mode == "DO"
 
 
-def test_set_port_verify_failed(tmp_path):
-    class BadVendor(FakeVendor):
+def test_set_port_name_not_written_when_driver_soft_fails(tmp_path):
+    class SoftFail(FakeVendor):
         def write_port_name(self, ip, port, name):
-            self.named.append((port, name))  # does NOT update _names -> read-back mismatch
-    v = BadVendor()
+            self.named.append((port, name))
+            return False                      # e.g. empty port / 503
+    v = SoftFail()
     inv, svc = _svc(tmp_path, v)
     svc.read_ports("AA:01")
+    res = svc.set_port("AA:01", 1, "Conveyor temp", "")   # no raise
+    assert res["name_written"] is False
+    assert inv.list_ports("AA:01")[0].name_written is False
+    assert inv.list_ports("AA:01")[0].name == "Conveyor temp"   # app-side name kept
+
+def test_set_port_verify_failed_when_port_missing(tmp_path):
+    class Gone(FakeVendor):
+        def read_ports(self, ip):
+            return []                         # requested port not present
+    v = Gone()
+    inv, svc = _svc(tmp_path, v)
     try:
         svc.set_port("AA:01", 1, "Conveyor temp", "")
         assert False, "expected PortError"

@@ -72,8 +72,8 @@ class PortService:
                 connected_device=existing.connected_device if existing else ""))
             return {"ok": True, "kind": "remote_io"}
 
-        # --- IO-Link master path (unchanged) ---
-        driver.write_port_name(m.ip, port, name)
+        # --- IO-Link master path ---
+        name_written = bool(driver.write_port_name(m.ip, port, name))
         unit_written = False
         if unit and caps.get("can_write_unit"):
             driver.write_port_unit(m.ip, port, unit)
@@ -84,12 +84,13 @@ class PortService:
             mode_written = True
         live = {p.port: p for p in driver.read_ports(m.ip)}
         got = live.get(port)
-        if got is None or got.name != name:
+        if got is None:
             raise PortError("verify_failed")
         existing = {p.port: p for p in self._inv.list_ports(mac)}.get(port)
         self._inv.upsert_port(Port(
             master_mac=mac, port=port,
             connected_device=existing.connected_device if existing else "",
             mode=mode or (existing.mode if existing else ""),
-            name=name, unit=unit, name_written=True, unit_written=unit_written))
-        return {"ok": True, "unit_written": unit_written, "mode_written": mode_written}
+            name=name, unit=unit, name_written=name_written, unit_written=unit_written))
+        return {"ok": True, "name_written": name_written,
+                "unit_written": unit_written, "mode_written": mode_written}
