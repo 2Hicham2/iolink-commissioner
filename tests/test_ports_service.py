@@ -1,3 +1,5 @@
+import logging
+
 from iolink.inventory import Inventory
 from iolink.models import Master, PortInfo
 from iolink.ports import PortService, PortError
@@ -178,6 +180,96 @@ def test_read_ports_configurable_true_for_normal_master(tmp_path):
     inv, svc = _svc(tmp_path, FakeVendor())
     res = svc.read_ports("AA:01")
     assert res["configurable"] is True
+
+
+def test_set_port_verify_failed_when_readback_name_mismatches(tmp_path):
+    class Mismatch(FakeVendor):
+        def capabilities(self):
+            caps = super().capabilities()
+            caps["name_readback"] = True
+            return caps
+
+        def read_ports(self, ip):
+            return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link",
+                             name="Some Other Name")]
+    v = Mismatch()
+    inv, svc = _svc(tmp_path, v)
+    svc.read_ports("AA:01")
+    try:
+        svc.set_port("AA:01", 1, "Conveyor temp", "")
+        assert False, "expected PortError"
+    except PortError as e:
+        assert e.status == "verify_failed"
+
+
+def test_set_port_no_verify_failure_when_readback_name_matches(tmp_path):
+    class Matching(FakeVendor):
+        def capabilities(self):
+            caps = super().capabilities()
+            caps["name_readback"] = True
+            return caps
+
+        def read_ports(self, ip):
+            return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link",
+                             name=self._names.get(1, ""))]
+    v = Matching()
+    inv, svc = _svc(tmp_path, v)
+    svc.read_ports("AA:01")
+    res = svc.set_port("AA:01", 1, "Conveyor temp", "")
+    assert res["name_written"] is True
+    assert inv.list_ports("AA:01")[0].name_written is True
+
+
+def test_set_port_no_verify_when_name_readback_unsupported(tmp_path):
+    class NoReadback(FakeVendor):
+        def capabilities(self):
+            caps = super().capabilities()
+            caps["name_readback"] = False
+            return caps
+
+        def read_ports(self, ip):
+            return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link", name="")]
+    v = NoReadback()
+    inv, svc = _svc(tmp_path, v)
+    svc.read_ports("AA:01")
+    res = svc.set_port("AA:01", 1, "Conveyor temp", "")
+    assert res["name_written"] is True
+    assert inv.list_ports("AA:01")[0].name_written is True
+
+
+def test_set_port_no_verify_when_write_soft_failed_even_with_readback(tmp_path):
+    class SoftFailReadback(FakeVendor):
+        def capabilities(self):
+            caps = super().capabilities()
+            caps["name_readback"] = True
+            return caps
+
+        def write_port_name(self, ip, port, name):
+            self.named.append((port, name))
+            return False
+
+        def read_ports(self, ip):
+            return [PortInfo(port=1, connected_device="TA2105", mode="IO-Link",
+                             name="Some Other Name")]
+    v = SoftFailReadback()
+    inv, svc = _svc(tmp_path, v)
+    svc.read_ports("AA:01")
+    res = svc.set_port("AA:01", 1, "Conveyor temp", "")   # no raise
+    assert res["name_written"] is False
+    assert inv.list_ports("AA:01")[0].name_written is False
+    assert inv.list_ports("AA:01")[0].name == "Conveyor temp"
+
+
+def test_read_ports_logs_driver_error_status(tmp_path, caplog):
+    from iolink.vendors.base import DriverError
+    class Down:
+        def capabilities(self): return {}
+        def read_ports(self, ip): raise DriverError("unreachable_connecterror")
+    inv, svc = _svc(tmp_path, Down())
+    with caplog.at_level(logging.WARNING):
+        res = svc.read_ports("AA:01")
+    assert res["configurable"] is False
+    assert "unreachable_connecterror" in caplog.text
 
 
 def test_read_ports_remote_io_returns_live_fields(tmp_path):

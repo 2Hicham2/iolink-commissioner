@@ -19,7 +19,8 @@ class IfmDriver:
         return iot_request(ip, adr, data=data, client=self._client)
 
     def capabilities(self) -> dict:
-        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}
+        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True,
+                "name_readback": True}
 
     def probe(self, ip: str) -> Optional[int]:
         try:

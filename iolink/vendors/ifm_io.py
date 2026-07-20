@@ -21,7 +21,8 @@ class IfmIoDriver:
         return {"kind": "remote_io", "can_write_name": True,
                 "can_write_unit": False, "can_write_mode": False,
                 "can_write_invert": True, "can_write_debounce": True,
-                "can_write_hold": True, "can_write_ip": True}
+                "can_write_hold": True, "can_write_ip": True,
+                "name_readback": False}
 
     def _port_count(self, ip: str) -> int:
         n = 0

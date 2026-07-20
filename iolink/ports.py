@@ -1,8 +1,11 @@
+import logging
 from dataclasses import asdict
 
 from iolink.inventory import Inventory
 from iolink.models import Port
 from iolink.vendors.base import DriverError
+
+logger = logging.getLogger(__name__)
 
 
 class PortError(Exception):
@@ -32,6 +35,11 @@ class PortService:
         except DriverError as exc:
             reason = ("unreachable" if exc.status.startswith("unreachable")
                       else "no_selfdescribing_interface")
+            # The caller only sees the coarse reason, so keep the driver's real
+            # status here — otherwise a genuine fault on a master that DOES
+            # speak IoT-Core is indistinguishable from a fieldbus-only master.
+            logger.warning("ports unavailable for %s (driver=%s): %s",
+                           mac, m.driver, exc.status)
             return {"driver": m.driver, "capabilities": {},
                     "configurable": False, "reason": reason, "ports": []}
         stored = {p.port: p for p in self._inv.list_ports(mac)}
@@ -92,6 +100,11 @@ class PortService:
         live = {p.port: p for p in driver.read_ports(m.ip)}
         got = live.get(port)
         if got is None:
+            raise PortError("verify_failed")
+        # Only drivers whose read_ports echoes the port name back can verify it.
+        # Gate on name_written too: a soft-failed write (e.g. empty port -> 503)
+        # keeps the app-side label and must not raise.
+        if name_written and caps.get("name_readback") and got.name != name:
             raise PortError("verify_failed")
         existing = {p.port: p for p in self._inv.list_ports(mac)}.get(port)
         self._inv.upsert_port(Port(

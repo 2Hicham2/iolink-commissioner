@@ -40,7 +40,13 @@ class AutoDriver:
 
     def capabilities(self) -> dict:
         prof = self._profile(self._ip) if self._ip else None
-        return dict(prof.capabilities) if prof else {}
+        if prof is None:
+            return {}
+        caps = dict(prof.capabilities)
+        # The master read does not echo the port name back, so a verify-by-
+        # readback isn't possible here. A future detector could still override.
+        caps.setdefault("name_readback", False)
+        return caps
 
     def _req(self, ip, adr, data=None):
         """Send one IoT-Core request with a leading-slash adr, matching the

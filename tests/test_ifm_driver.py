@@ -13,7 +13,7 @@ def make_client(handler):
 
 def test_capabilities():
     assert IfmDriver().capabilities() == {"can_write_name": True, "can_write_unit": False,
-                                          "can_write_mode": True}
+                                          "can_write_mode": True, "name_readback": True}
 
 
 def test_read_ports_queries_each_port():
