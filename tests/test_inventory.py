@@ -25,3 +25,23 @@ def test_used_ips_excludes_self(tmp_path):
     inv.upsert(Master(mac="AA:00:00:00:00:01", classification="x", ip="192.168.1.11"))
     inv.upsert(Master(mac="AA:00:00:00:00:02", classification="x", ip="192.168.1.12"))
     assert inv.used_ips(exclude_mac="AA:00:00:00:00:01") == ["192.168.1.12"]
+
+
+def test_interface_role_round_trips(tmp_path):
+    from iolink.inventory import Inventory
+    from iolink.models import Master
+    inv = Inventory(str(tmp_path / "t.db"))
+    inv.upsert(Master(mac="AA:01", classification="confirmed_master",
+                      driver="auto", interface_role="iot", ip="1.2.3.4"))
+    assert inv.get("AA:01").interface_role == "iot"
+
+def test_interface_role_defaults_single_for_legacy_rows(tmp_path):
+    import sqlite3
+    from iolink.inventory import Inventory
+    db = str(tmp_path / "legacy.db")
+    inv = Inventory(db)          # creates schema incl. the new column
+    # simulate a pre-migration row: NULL interface_role
+    inv._conn.execute('INSERT INTO masters ("mac","classification") VALUES (?,?)',
+                      ("BB:02", "likely_master"))
+    inv._conn.commit()
+    assert inv.get("BB:02").interface_role == "single"

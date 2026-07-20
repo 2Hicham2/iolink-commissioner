@@ -30,3 +30,13 @@ def test_add_by_ip_unreachable_raises(tmp_path):
     svc = AddByIpService(Catalog.load_default(), inv, drivers=[FakeUnreachable()])
     with pytest.raises(AddByIpError):
         svc.add("10.0.0.9")
+
+
+def test_add_by_ip_sets_single_interface_role(tmp_path):
+    class FakeDrv:
+        def identify(self, ip):
+            return {"mac": "00:02:01:70:15:5b", "type_string": "AL4042"}
+    inv = Inventory(str(tmp_path / "t.db"))
+    svc = AddByIpService(Catalog.load_default(), inv, drivers=[FakeDrv()])
+    m = svc.add("192.168.1.250")
+    assert m.interface_role == "single"

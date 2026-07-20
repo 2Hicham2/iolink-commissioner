@@ -82,3 +82,33 @@ def test_al4042_classifies_as_remote_io():
     c = classify(dev, cat)
     assert c.brand == "ifm" and c.driver == "auto" and c.kind == "remote_io"
     assert c.port_count == 8
+
+
+def test_interface_role_iot_from_iot_port_family():
+    from iolink.catalog import Catalog
+    from iolink.classifier import classify
+    from iolink.models import RawDevice
+    cat = Catalog.load_default()
+    dev = RawDevice(mac="00:02:01:10:c1:aa", ip="169.254.9.9",
+                    type_string="ifm electronic gmbh IO-Link Master AL1590 IoT Port",
+                    source="dcp")
+    assert classify(dev, cat).interface_role == "iot"
+
+def test_interface_role_fieldbus_from_plain_master_family():
+    from iolink.catalog import Catalog
+    from iolink.classifier import classify
+    from iolink.models import RawDevice
+    cat = Catalog.load_default()
+    dev = RawDevice(mac="00:02:01:10:c1:a7", ip="169.254.9.9",
+                    type_string="ifm electronic gmbh IO-Link Master AL1590",
+                    source="dcp")
+    assert classify(dev, cat).interface_role == "fieldbus"
+
+def test_interface_role_single_for_add_by_ip():
+    from iolink.catalog import Catalog
+    from iolink.classifier import classify
+    from iolink.models import RawDevice
+    cat = Catalog.load_default()
+    dev = RawDevice(mac="00:02:01:70:15:5b", ip="192.168.1.250",
+                    type_string="AL4042", source="add_by_ip")
+    assert classify(dev, cat).interface_role == "single"

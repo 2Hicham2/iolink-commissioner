@@ -53,6 +53,7 @@ class ClassifiedDevice:
     port_count: Optional[int] = None
     driver: Optional[str] = None
     kind: str = "iolink_master"
+    interface_role: str = "single"
 
 
 @dataclass
@@ -70,6 +71,7 @@ class Master:
     line: str = ""
     machine: str = ""
     kind: str = "iolink_master"
+    interface_role: str = "single"
     online: bool = True
     last_seen: str = ""
 

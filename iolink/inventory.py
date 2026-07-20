@@ -153,4 +153,6 @@ class Inventory:
                 d[c] = ""
         if d.get("kind") in (None, ""):
             d["kind"] = "iolink_master"
+        if d.get("interface_role") in (None, ""):
+            d["interface_role"] = "single"
         return Master(**d)

@@ -40,6 +40,7 @@ class DiscoveryService:
                     brand=c.brand, model=c.model, driver=c.driver,
                     ip=dev.ip, netmask=dev.netmask, gateway=dev.gateway,
                     name=dev.name, port_count=c.port_count or 0,
+                    interface_role=c.interface_role,
                     online=True, last_seen=now,
                 ))
             else:
@@ -144,7 +145,8 @@ class AddByIpService:
         now = datetime.now(timezone.utc).isoformat()
         m = Master(mac=dev.mac, classification=c.classification.value,
                    brand=c.brand, model=c.model, driver=c.driver,
-                   kind=c.kind, ip=ip, port_count=c.port_count or 0,
+                   kind=c.kind, interface_role=c.interface_role,
+                   ip=ip, port_count=c.port_count or 0,
                    online=True, last_seen=now)
         self._inv.upsert(m)
         return m
