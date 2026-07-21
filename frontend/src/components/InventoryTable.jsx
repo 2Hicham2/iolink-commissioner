@@ -5,8 +5,12 @@ import { PORT_COUNTS } from "../constants.js";
 import InterfaceBadge from "./InterfaceBadge.jsx";
 
 export default function InventoryTable({ masters, onEditIp, onBlink, onPorts, onRename, onPortCount }) {
-  if (masters.length === 0) return null;
-  const conflicts = conflictIps(masters);
+  // Only show the interface that is actually connected. A multiprotocol master
+  // exposes two interfaces (fieldbus + IoT); with one cable only one is online
+  // at a time, so filtering to online shows a single, live row per master.
+  const visible = masters.filter((m) => m.online);
+  if (visible.length === 0) return null;
+  const conflicts = conflictIps(visible);
 
   return (
     <section className="card">
@@ -16,7 +20,7 @@ export default function InventoryTable({ masters, onEditIp, onBlink, onPorts, on
           <th className="actions">actions</th>
         </tr></thead>
         <tbody>
-          {masters.map((m) => (
+          {visible.map((m) => (
             <Row key={m.mac} m={m} conflicts={conflicts}
               onEditIp={onEditIp} onBlink={onBlink} onPorts={onPorts}
               onRename={onRename} onPortCount={onPortCount} />

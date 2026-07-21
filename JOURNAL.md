@@ -20,6 +20,10 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-20 — Inventory shows only the CONNECTED interface (hide offline)
+- A multiprotocol master (e.g. AL1590) appears as two DCP entries — fieldbus (`…a7`, PROFINET) + IoT (`…aa`, REST/OPC-UA) — cluttering the inventory with a duplicate. Per Hicham: **only show the interface that is connected.** `InventoryTable` now filters `masters` to `m.online` (single-cable setups have only one interface online at a time → one live row per master). Rebuilt `served/`; 18 frontend tests green.
+- **Trade-off (flagged to Hicham):** this also hides a master when it's *fully* offline (all interfaces down / device unplugged) — it vanishes from the table rather than showing as "hors ligne". If we want fully-offline masters to stay visible and only drop the *duplicate* offline interface, the smarter version is: hide an offline interface only when a **sibling interface of the same physical device is online** (group by MAC-block/serial). Deferred pending Hicham's preference.
+
 ### 2026-07-20 — DEFERRED design: split port-LED semantics by mode (DI/DO vs IO-Link)
 - **Problem:** the current `portLed` makes ALL DI/DO ports green ("Configuré") regardless of what's connected — misleading (an empty DI port looks configured/active). Confirmed on the real AL1590: a master **cannot detect whether a plain sensor is wired to a DI port** — no per-port wire-break/open-load/current diagnostic exists (only `processdatamaster/current` = master total; `portevent`/`porteventlist` are IO-Link-only). A DI pin only gives High/Low voltage (Low = 0–5 V band; empty port and idle PNP sensor both sit ~0 V → indistinguishable).
 - **Decision (to implement later):** color each port by what the master can actually know —
