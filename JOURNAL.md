@@ -20,6 +20,14 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-21 — Port config validated live on AL1590 + DI/DO ports show live pin state (commits 1694926, 74a72b4)
+- **Live port-config validation (fresh DB, real AL1590 @169.254.9.9, driver `auto`):** cycled port 8 through IO-Link → DI → DO → Disabled → IO-Link via API with hardware readback after each write — all accepted. The old "won't accept re-config" bug (DO-PNP/DO-NPN `bad_mode`) is confirmed dead. Also validated the full UI flow: Configurer les ports → X08 → DI → Enregistrer → hardware readback OK.
+- **Implemented the deferred port-LED split** (supersedes the 2026-07-20 deferred design and reverts 027153b's "DI/DO always green"): per Hicham, DI/DO ports show their **live pin state** — sub-label under the port + LED: **High = green, Low = light gray**; IO-Link ports keep device-presence coloring (red/gray/green). Legend gains "DI/DO : High/Low" rows.
+  - Backend: `AutoDriver._read_master` reads `iolinkmaster/port[N]/iqin` (fallback `iqout`) for DI/DO-mode ports → `PortInfo.value` = "High"/"Low". On the AL1590 tree, ports 1–4 expose `iqout`, ports 5–8 `iqin`. Verified live: port 8 (DI, sensor wired) reads `value:"High"`; UI DOM shows X08 green + "High", X01–X07 unchanged.
+  - Frontend: `portLed` (DI/DO → value-based), new `portSub`, `M12Connector` `sub`/`subColor` props, legend.
+- Tests: 137 backend passed. `iolink_local.db` accidentally committed by `git add -A` → untracked + gitignored (74a72b4). Note: the port value is read at page load only (no polling) — a periodic refresh of the connector view is a possible next step.
+- Also answered/verified (web sources): every IO-Link master port supports plain DI via SIO fallback (IEC 61131-9 mandates backward-compat with IEC 60947-5-2 binary sensors); DO near-universal but per-master; analog 4-20mA never.
+
 ### 2026-07-20 — Inventory shows only the CONNECTED interface (hide offline)
 - A multiprotocol master (e.g. AL1590) appears as two DCP entries — fieldbus (`…a7`, PROFINET) + IoT (`…aa`, REST/OPC-UA) — cluttering the inventory with a duplicate. Per Hicham: **only show the interface that is connected.** `InventoryTable` now filters `masters` to `m.online` (single-cable setups have only one interface online at a time → one live row per master). Rebuilt `served/`; 18 frontend tests green.
 - **Trade-off (flagged to Hicham):** this also hides a master when it's *fully* offline (all interfaces down / device unplugged) — it vanishes from the table rather than showing as "hors ligne". If we want fully-offline masters to stay visible and only drop the *duplicate* offline interface, the smarter version is: hide an offline interface only when a **sibling interface of the same physical device is online** (group by MAC-block/serial). Deferred pending Hicham's preference.
