@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { conflictIps, statusOf } from "../lib/validation.js";
+import { conflictIps, statusOf, visibleMasters } from "../lib/validation.js";
 import { MapPin, Network, Plug, Pencil, ArrowRight } from "lucide-react";
 import { PORT_COUNTS } from "../constants.js";
 import InterfaceBadge from "./InterfaceBadge.jsx";
 
 export default function InventoryTable({ masters, onEditIp, onBlink, onPorts, onRename, onPortCount }) {
-  // Only show the interface that is actually connected. A multiprotocol master
-  // exposes two interfaces (fieldbus + IoT); with one cable only one is online
-  // at a time, so filtering to online shows a single, live row per master.
-  const visible = masters.filter((m) => m.online);
+  // One row per physical master: hide an offline interface only when its
+  // sibling interface (same vendor MAC block) is online. A fully offline
+  // master keeps a single visible row instead of vanishing.
+  const visible = visibleMasters(masters);
   if (visible.length === 0) return null;
   const conflicts = conflictIps(visible);
 

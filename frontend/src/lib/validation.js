@@ -35,3 +35,18 @@ export function statusOf(m, conflicts) {
 export function isValidIp(s) {
   return ipToInt(s) !== null;
 }
+
+// A multiprotocol master exposes two interfaces (fieldbus + IoT) as two MAC
+// entries in the same vendor MAC block (first 5 octets shared). Hide an
+// OFFLINE interface only when a sibling interface of the same physical
+// device is online — so a fully offline master still shows one row instead
+// of vanishing from the inventory.
+function macBlock(mac) {
+  return String(mac || "").toLowerCase().split(":").slice(0, 5).join(":");
+}
+
+export function visibleMasters(masters) {
+  const onlineBlocks = new Set(
+    masters.filter((m) => m.online).map((m) => macBlock(m.mac)));
+  return masters.filter((m) => m.online || !onlineBlocks.has(macBlock(m.mac)));
+}
