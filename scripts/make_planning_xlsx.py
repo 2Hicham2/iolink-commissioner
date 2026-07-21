@@ -68,9 +68,26 @@ TASKS = [
     ("I4", "Infrastructure", "Deploy app on the Linux server",
      "Systemd service, NIC binding to plant segment, smoke test vs real hardware",
      "Planned", 1, "I1, I2", "Roadmap #7"),
-    ("I5", "Infrastructure", "GPU workload setup",
-     "Define + install the AI stack the A5000 will run (to be specified)",
-     "Planned", "TBD", "I3", "Waiting on Hicham: what runs on the GPU?"),
+    # -------- AI for SIGMA analytics (runs on the A5000) --------
+    ("A1", "AI / SIGMA", "AI serving stack install",
+     "CUDA runtime + inference server (e.g. Ollama or vLLM) on the A5000, "
+     "verify a model loads and answers", "Planned", 0.5, "I3", ""),
+    ("A2", "AI / SIGMA", "SIGMA data pipeline",
+     "Extract downtimes, production declarations and TRS history from SIGMA "
+     "into an analytics-ready store (scheduled sync)", "Planned", 1, "I1", ""),
+    ("A3", "AI / SIGMA", "Anomaly detection on TRS/downtimes",
+     "Model flags abnormal downtime patterns and TRS drops per machine/line",
+     "Planned", 2, "A1, A2", ""),
+    ("A4", "AI / SIGMA", "Local LLM analytics assistant",
+     "Natural-language questions over the KPIs ('why did TRS drop on line 2 "
+     "yesterday?') answered by a local model on the A5000", "Planned", 2,
+     "A1, A2", "Data never leaves the server"),
+    ("A5", "AI / SIGMA", "Insights in the dashboard",
+     "Surface anomalies + assistant in the SIGMA dashboard; scheduled "
+     "daily/weekly insight reports", "Planned", 1, "A3, A4", ""),
+    ("A6", "AI / SIGMA", "Evaluate + tune on real data",
+     "Run against live production data, tune thresholds/prompts, validate "
+     "with operators", "Planned", 1, "A5", ""),
 
     # ---------------- MID TERM ----------------
     ("T5", "Drivers", "IODD sensor-parameter config",

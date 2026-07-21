@@ -52,7 +52,7 @@ Snapshot date: 2026-07-21. Companion to [JOURNAL.md](JOURNAL.md) (history) — t
 | I2 | **Internet access for the server** | Dual-NIC: plant segment + internet, keep the plant side isolated | S |
 | I3 | **Install RTX A5000 GPU** | Drivers + CUDA, verify `nvidia-smi` (24 GB VRAM) | S |
 | I4 | **Deploy the app on the server** | Systemd service, NIC on plant segment, hardware smoke test (was #7) | M |
-| I5 | **GPU workload setup** | What runs on the A5000 is to be specified | TBD |
+| A1–A6 | **AI for SIGMA analytics on the A5000** | Serving stack → SIGMA data pipeline → anomaly detection on TRS/downtimes → local LLM assistant → dashboard insights → tuning on real data (~7.5 d total, all local, data never leaves the server) | L |
 
 > Detailed per-task time estimates live in **[PLANNING.xlsx](PLANNING.xlsx)** (regenerate with `python scripts/make_planning_xlsx.py` after editing the task table in that script).
 
