@@ -20,6 +20,14 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-20 — DEFERRED design: split port-LED semantics by mode (DI/DO vs IO-Link)
+- **Problem:** the current `portLed` makes ALL DI/DO ports green ("Configuré") regardless of what's connected — misleading (an empty DI port looks configured/active). Confirmed on the real AL1590: a master **cannot detect whether a plain sensor is wired to a DI port** — no per-port wire-break/open-load/current diagnostic exists (only `processdatamaster/current` = master total; `portevent`/`porteventlist` are IO-Link-only). A DI pin only gives High/Low voltage (Low = 0–5 V band; empty port and idle PNP sensor both sit ~0 V → indistinguishable).
+- **Decision (to implement later):** color each port by what the master can actually know —
+  - **IO-Link ports:** device-presence (the ORIGINAL logic, which is correct — IO-Link communicates, so `no connected_device → red`; device present but unnamed → grey; configured → green). Keep this.
+  - **DI/DO ports:** LIVE SIGNAL — green = input High, grey/dim = Low (empty *or* idle). Same coloring the AL4042 remote-IO channels already use.
+  - Impl: backend `_read_master` reads `iolinkmaster/port[N]/iqin` for DI/DO ports → `PortInfo.value`; frontend `portLed` branches: DI/DO → value-based, else device-based. Revert the current "DI/DO always green" (commit 027153b) as part of this.
+- Hicham asked to save this and move to planning the next work.
+
 ### 2026-07-20 — Fix "config not accepted": DO-PNP/DO-NPN mode mismatch
 - **Bug:** the port panel offered Pin-4 modes `DO-PNP` / `DO-NPN`, but every driver's mode map only knows `DO` (`_MODE_LABEL_TO_INT`/`_MODE_TO_INT` = Disabled/DI/DO/IO-Link). Selecting a DO output → `write_port_mode` raises `DriverError("bad_mode")` → `POST /ports/{n}` returns **HTTP 502 `{"detail":"bad_mode"}`** ("config not accepted"). Also unreadable: a port read back as `DO` wasn't in `PIN4_MODES`, so `initialCq` mis-rendered it as Disabled. (DI/IO-Link were fine — verified DI→IO-Link→DI all 200 via API.)
 - **Fix:** the master mode is simply DI/DO/IO-Link/Disabled — there is no separate PNP/NPN *mode* (that's an output-stage detail, not a port mode). Collapsed `PIN4_MODES` to a single `{value:"DO", label:"Sortie numérique (DO)"}` (`frontend/src/constants.js`), matching the backend and `PIN2_MODES`. Now write + read round-trip. Rebuilt `served/`; verified live (DO → HTTP 200; Pin-4 options = IO-Link/DI/DO/Disabled). Frontend 18 tests green.
