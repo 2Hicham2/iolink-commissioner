@@ -20,6 +20,10 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-20 — Fix "config not accepted": DO-PNP/DO-NPN mode mismatch
+- **Bug:** the port panel offered Pin-4 modes `DO-PNP` / `DO-NPN`, but every driver's mode map only knows `DO` (`_MODE_LABEL_TO_INT`/`_MODE_TO_INT` = Disabled/DI/DO/IO-Link). Selecting a DO output → `write_port_mode` raises `DriverError("bad_mode")` → `POST /ports/{n}` returns **HTTP 502 `{"detail":"bad_mode"}`** ("config not accepted"). Also unreadable: a port read back as `DO` wasn't in `PIN4_MODES`, so `initialCq` mis-rendered it as Disabled. (DI/IO-Link were fine — verified DI→IO-Link→DI all 200 via API.)
+- **Fix:** the master mode is simply DI/DO/IO-Link/Disabled — there is no separate PNP/NPN *mode* (that's an output-stage detail, not a port mode). Collapsed `PIN4_MODES` to a single `{value:"DO", label:"Sortie numérique (DO)"}` (`frontend/src/constants.js`), matching the backend and `PIN2_MODES`. Now write + read round-trip. Rebuilt `served/`; verified live (DO → HTTP 200; Pin-4 options = IO-Link/DI/DO/Disabled). Frontend 18 tests green.
+
 ### 2026-07-20 — Live validation of the REST round + port status for DI/DO
 - **Reviewed + live-validated the multiprotocol REST update** (implemented by the other account) against the real AL1590 IoT interface (169.254.9.9): backend 137 pass / frontend 18 pass; AutoDriver now reports `can_write_name=True, name_write_kind=appspecifictag` on real hardware (was False pre-update). The V2 name-write, `name_readback` gate, `interface_role`, and graceful `configurable:false` all check out. Verdict: mergeable.
 - **Replaced the synthesized `tests/fixtures/tree_al1590.json` with a real 634-endpoint live capture** (commit be13871); detector yields identical profile, full suite green.

@@ -4,8 +4,7 @@ export const UNITS = ["°C", "°F", "bar", "kPa", "%", "mm", "A", "V", "rpm", "l
 export const PIN4_MODES = [
   { value: "IO-Link", label: "IO-Link" },
   { value: "DI", label: "Entrée numérique (DI)" },
-  { value: "DO-PNP", label: "Sortie PNP (DO)" },
-  { value: "DO-NPN", label: "Sortie NPN (DO)" },
+  { value: "DO", label: "Sortie numérique (DO)" },
   { value: "Disabled", label: "Désactivé" },
 ];
 
