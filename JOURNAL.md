@@ -20,6 +20,13 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-21 — Multi-protocol scan: EtherNet/IP ListIdentity + IoT-Core subnet sweep (commit 94636e5)
+- Hicham hit "scan finds nothing" with the AL4042 connected — DCP is PROFINET-only, the AL4042 ignores it (had to Add-by-IP manually). Built auto-discovery for non-DCP devices.
+- **Correction to earlier claim:** the AL4042 does NOT speak EtherNet/IP — port 44818 is closed (ListIdentity got no reply, unicast either). It's Modbus TCP (502) + IoT-Core HTTP (80) only. So ListIdentity alone wouldn't have found it; the IoT-Core sweep is what does.
+- `/api/scan` now runs `extra_scans` (injectable list of callables → candidate IPs) after DCP, feeding candidates through AddByIpService (identify or skip): `enip.py` (raw CIP ListIdentity 0x0063 broadcast + parser, zero deps — had a sockaddr offset bug at first, sin_addr is at body offset 6 not 8) and `sweep.py` (threaded TCP-80 connect sweep of edge subnet, /24 in ~1.2s). `create_app` gains `extra_scans` + `add_drivers` params. serve_local wires both.
+- Live: one click of "Lancer la découverte" now auto-finds + adds the AL4042 (`ip_probed:1, ip_added:1`, scan ~11s total incl. DCP). 146 backend tests green (9 new).
+- Also this session: explained DCP-vs-AL4042 to Hicham; AL4042 re-added by IP after DB wipe; AL1590 still offline (link-local 169.254.9.9 unreachable — cable/reboot; DCP rediscovery will refresh its IP when reconnected).
+
 ### 2026-07-21 — Smart interface dedupe: fully-offline master stays visible (commit b52ec7e)
 - Hicham hit the flagged trade-off live: AL1590 went offline (unreachable at 169.254.9.9, likely cable/reboot — link-local IP can change on reboot) → stats said "Maîtres 1 / En ligne 0" but the table was empty (old online-only filter hid it).
 - Implemented the smarter version: `visibleMasters()` in frontend/src/lib/validation.js groups interfaces by vendor MAC block (first 5 octets); an offline interface is hidden ONLY when a sibling interface of the same physical master is online. Fully offline master → one red "hors ligne" row. InventoryTable now uses it. 4 new unit tests (22 frontend total). Verified live: offline AL1590 shows as hors-ligne row.
