@@ -82,7 +82,18 @@ class AutoDriver:
                 mode = _MODE_INT_TO_LABEL.get(int(raw), str(raw))
             except (TypeError, ValueError):
                 mode = str(raw)
-            out.append(PortInfo(port=i, connected_device=dev or "", mode=mode))
+            value = ""
+            if mode in ("DI", "DO") and prof.mode_path:
+                # Live pin state of a digital port: masters expose it as
+                # iqin (input ports) or iqout (output ports) next to `mode`.
+                base = prof.mode_path.format(i=i).rsplit("/", 1)[0]
+                raw_v = self._get(ip, f"{base}/iqin")
+                if raw_v is None:
+                    raw_v = self._get(ip, f"{base}/iqout")
+                if raw_v is not None:
+                    value = "High" if raw_v in (1, True, "1") else "Low"
+            out.append(PortInfo(port=i, connected_device=dev or "", mode=mode,
+                                value=value))
         return out
 
     def _read_remote_io(self, ip, prof):

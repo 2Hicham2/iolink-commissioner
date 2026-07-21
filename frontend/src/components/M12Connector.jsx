@@ -1,4 +1,4 @@
-﻿export default function M12Connector({ label, ledColor = "#C9D2DC", selected = false, onClick }) {
+﻿export default function M12Connector({ label, ledColor = "#C9D2DC", selected = false, onClick, sub = null, subColor = "#C7CDD4" }) {
   const interactive = typeof onClick === "function";
   return (
     <div
@@ -27,6 +27,8 @@
       </svg>
       <div style={{ fontSize: 10, marginTop: -2,
         color: selected ? "#9FB0FF" : "#C7CDD4", fontFamily: "ui-monospace, monospace" }}>{label}</div>
+      {sub && <div style={{ fontSize: 9, marginTop: 1, fontWeight: 600,
+        color: subColor, fontFamily: "ui-monospace, monospace" }}>{sub}</div>}
     </div>
   );
 }

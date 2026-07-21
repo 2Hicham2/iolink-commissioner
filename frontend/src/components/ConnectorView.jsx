@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { api } from "../api.js";
-import { portLed, LED } from "../constants.js";
+import { portLed, portSub, LED } from "../constants.js";
 import { groupChannels } from "../lib/channels.js";
 import PortConfigPanel from "./PortConfigPanel.jsx";
 import DiChannelPanel from "./DiChannelPanel.jsx";
@@ -90,7 +90,8 @@ export default function ConnectorView({ master, onBack, flash, onRename }) {
                 ))
               : ports.map((p) => (
                   <M12Connector key={p.port} label={"X" + String(p.port).padStart(2, "0")}
-                    ledColor={portLed(p)} selected={sel === p.port} onClick={() => setSel(p.port)} />
+                    ledColor={portLed(p)} selected={sel === p.port} onClick={() => setSel(p.port)}
+                    sub={portSub(p)} subColor={p.value === "High" ? LED.ok : "#8B95A1"} />
                 ))}
           </div>
           {isRemoteIo ? (
@@ -99,11 +100,17 @@ export default function ConnectorView({ master, onBack, flash, onRename }) {
               <span><i className="led-dot" style={{ background: LED.empty }}></i>Low</span>
             </div>
           ) : (
-            <div className="led-legend">
-              <span><i className="led-dot" style={{ background: LED.off }}></i>Déconnecté</span>
-              <span><i className="led-dot" style={{ background: LED.warn }}></i>À configurer</span>
-              <span><i className="led-dot" style={{ background: LED.ok }}></i>Configuré</span>
-            </div>
+            <>
+              <div className="led-legend">
+                <span><i className="led-dot" style={{ background: LED.off }}></i>Déconnecté</span>
+                <span><i className="led-dot" style={{ background: LED.warn }}></i>À configurer</span>
+                <span><i className="led-dot" style={{ background: LED.ok }}></i>Configuré</span>
+              </div>
+              <div className="led-legend">
+                <span><i className="led-dot" style={{ background: LED.ok }}></i>DI/DO : High</span>
+                <span><i className="led-dot" style={{ background: LED.empty }}></i>DI/DO : Low</span>
+              </div>
+            </>
           )}
         </div>
         <div className="port-config-col">

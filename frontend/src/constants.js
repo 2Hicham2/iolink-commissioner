@@ -26,13 +26,20 @@ export const LED = {
 
 // IO-Link port status LED:
 //  rouge = déconnecté, gris = connecté à configurer, vert = configuré
-//  A port set to a digital mode (DI/DO) is a deliberate configuration for a
-//  plain (non-IO-Link) sensor/actuator, so it counts as configured even with
-//  no IO-Link device present.
+//  A port set to a digital mode (DI/DO) shows its LIVE pin state instead:
+//  vert = High, gris clair = Low (like a remote-IO channel).
 export function portLed(p) {
-  if (p.mode === "DI" || p.mode === "DO") return LED.ok;
+  if (p.mode === "DI" || p.mode === "DO")
+    return p.value === "High" ? LED.ok : LED.empty;
   if (!p.connected_device) return LED.off;
   return p.name_written ? LED.ok : LED.warn;
+}
+
+// Sub-label under a digital port: its live value ("High"/"Low"), or null
+// for IO-Link/Disabled ports (they keep the plain label).
+export function portSub(p) {
+  if (p.mode !== "DI" && p.mode !== "DO") return null;
+  return p.value === "High" ? "High" : "Low";
 }
 
 // Live LED for a remote-IO digital-input channel: lit when the input reads High.
