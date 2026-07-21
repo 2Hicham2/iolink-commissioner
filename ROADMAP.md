@@ -44,6 +44,18 @@ Snapshot date: 2026-07-21. Companion to [JOURNAL.md](JOURNAL.md) (history) — t
 | 3 | **Merge `feat/remote-io-ifm-support` → master** | 25+ commits validated live; branch review then merge | S |
 | 4 | **Both-interfaces-offline dedupe** | If both interfaces of one master are stored and both offline, two rows show; pair by serial to show one | S |
 
+## 🖥️ Infrastructure (Hicham, planned 2026-07-21)
+
+| # | Item | Notes | Size |
+|---|------|-------|------|
+| I1 | **Install Linux on the server** | OS, users, SSH, firewall | M |
+| I2 | **Internet access for the server** | Dual-NIC: plant segment + internet, keep the plant side isolated | S |
+| I3 | **Install RTX A5000 GPU** | Drivers + CUDA, verify `nvidia-smi` (24 GB VRAM) | S |
+| I4 | **Deploy the app on the server** | Systemd service, NIC on plant segment, hardware smoke test (was #7) | M |
+| I5 | **GPU workload setup** | What runs on the A5000 is to be specified | TBD |
+
+> Detailed per-task time estimates live in **[PLANNING.xlsx](PLANNING.xlsx)** (regenerate with `python scripts/make_planning_xlsx.py` after editing the task table in that script).
+
 ## 🧭 Mid term
 
 | # | Item | Why | Size |
