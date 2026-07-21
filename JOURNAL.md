@@ -20,6 +20,12 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-20 — Live validation of the REST round + port status for DI/DO
+- **Reviewed + live-validated the multiprotocol REST update** (implemented by the other account) against the real AL1590 IoT interface (169.254.9.9): backend 137 pass / frontend 18 pass; AutoDriver now reports `can_write_name=True, name_write_kind=appspecifictag` on real hardware (was False pre-update). The V2 name-write, `name_readback` gate, `interface_role`, and graceful `configurable:false` all check out. Verdict: mergeable.
+- **Replaced the synthesized `tests/fixtures/tree_al1590.json` with a real 634-endpoint live capture** (commit be13871); detector yields identical profile, full suite green.
+- **`portLed` now marks DI/DO ports as "Configuré" (green)** even with no IO-Link device (`frontend/src/constants.js`). Before, a port set to DI/DO for a plain non-IO-Link sensor stayed RED "Déconnecté" because the LED keyed only off `connected_device` — misleading for correctly-configured digital ports (e.g. AL1590 X8 with a non-IO-Link sensor). Rule now: `mode==="DI"||"DO"` → green; else the old device-presence logic. Rebuilt `served/`, verified live in the app (X08=GREEN, X01–X07=RED). Requested by Hicham.
+- Note: multiprotocol master shows two inventory entries — the IoT interface (`role=iot`, online, configurable via REST) and the fieldbus interface (a legacy row shows `role=single` because it predates the feature; a fresh DCP scan of the fieldbus side would classify it `fieldbus`). Cable currently on the IoT port, so the fieldbus side reads offline.
+
 ### 2026-07-20 — Multiprotocol REST port config (V2 name write, interface_role, graceful config)
 - **Purpose:** make port config work on any master exposing a self-describing REST (ifm IoT-Core) interface, and degrade gracefully for fieldbus-only masters instead of erroring. Implements spec `docs/superpowers/specs/2026-07-20-multiprotocol-master-config-design.md` via plan `docs/superpowers/plans/2026-07-20-multiprotocol-master-config.md`.
 - **IoT-Core V2 name write:** detector now recognizes `applicationspecifictag/setdata` as a second name-write mechanism alongside `iolwriteacyclic` (`DeviceProfile.name_write_kind` = `"appspecifictag"`|`"iolwriteacyclic"`|`None`; prefers appspecifictag). AutoDriver writes it as a plain `{"value": name}` string (not hex). Commit 91de1e9, 34445c4.

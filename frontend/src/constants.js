@@ -26,8 +26,12 @@ export const LED = {
 };
 
 // IO-Link port status LED:
-//  rouge = déconnecté, gris = connecté à configurer, vert = connecté + configuré
+//  rouge = déconnecté, gris = connecté à configurer, vert = configuré
+//  A port set to a digital mode (DI/DO) is a deliberate configuration for a
+//  plain (non-IO-Link) sensor/actuator, so it counts as configured even with
+//  no IO-Link device present.
 export function portLed(p) {
+  if (p.mode === "DI" || p.mode === "DO") return LED.ok;
   if (!p.connected_device) return LED.off;
   return p.name_written ? LED.ok : LED.warn;
 }
