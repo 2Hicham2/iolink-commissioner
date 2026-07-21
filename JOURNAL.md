@@ -20,6 +20,11 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-21 — Smart interface dedupe: fully-offline master stays visible (commit b52ec7e)
+- Hicham hit the flagged trade-off live: AL1590 went offline (unreachable at 169.254.9.9, likely cable/reboot — link-local IP can change on reboot) → stats said "Maîtres 1 / En ligne 0" but the table was empty (old online-only filter hid it).
+- Implemented the smarter version: `visibleMasters()` in frontend/src/lib/validation.js groups interfaces by vendor MAC block (first 5 octets); an offline interface is hidden ONLY when a sibling interface of the same physical master is online. Fully offline master → one red "hors ligne" row. InventoryTable now uses it. 4 new unit tests (22 frontend total). Verified live: offline AL1590 shows as hors-ligne row.
+- Known limitation: if BOTH interfaces of one master are in the DB and both offline, both rows show (no way to pick "the" primary without serial pairing). Acceptable — not misleading, just verbose.
+
 ### 2026-07-21 — Port config validated live on AL1590 + DI/DO ports show live pin state (commits 1694926, 74a72b4)
 - **Live port-config validation (fresh DB, real AL1590 @169.254.9.9, driver `auto`):** cycled port 8 through IO-Link → DI → DO → Disabled → IO-Link via API with hardware readback after each write — all accepted. The old "won't accept re-config" bug (DO-PNP/DO-NPN `bad_mode`) is confirmed dead. Also validated the full UI flow: Configurer les ports → X08 → DI → Enregistrer → hardware readback OK.
 - **Implemented the deferred port-LED split** (supersedes the 2026-07-20 deferred design and reverts 027153b's "DI/DO always green"): per Hicham, DI/DO ports show their **live pin state** — sub-label under the port + LED: **High = green, Low = light gray**; IO-Link ports keep device-presence coloring (red/gray/green). Legend gains "DI/DO : High/Low" rows.
