@@ -14,11 +14,23 @@ from fastapi.staticfiles import StaticFiles
 
 from iolink.api import create_app
 from iolink.discovery.dcp import DcpDriver
+from iolink.discovery.enip import list_identity
+from iolink.discovery.sweep import sweep_http
+
+NIC = os.environ["IOLINK_NIC_IP"]
+SUBNET = "192.168.1.0/24"
 
 app = create_app(
-    DcpDriver(os.environ["IOLINK_NIC_IP"]),
+    DcpDriver(NIC),
     db_path=os.path.join(ROOT, "iolink_local.db"),
-    edge_subnet="192.168.1.0/24",
+    edge_subnet=SUBNET,
+    extra_scans=[
+        # EtherNet/IP List Identity broadcast (true EtherNet/IP devices)
+        lambda: [d["ip"] for d in list_identity(NIC)],
+        # IoT-Core HTTP sweep (devices with neither DCP nor EtherNet/IP,
+        # e.g. the AL4042: Modbus TCP + IoT-Core only)
+        lambda: sweep_http(SUBNET, skip_ips={NIC}),
+    ],
 )
 app.mount("/", StaticFiles(directory=os.path.join(ROOT, "served"), html=True), name="web")
 
