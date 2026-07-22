@@ -20,6 +20,10 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-22 — Obsidian vault set up as the project "second brain"
+- Created a linked knowledge base at `C:\Users\Administrateur\Documents\Obsidian Vault\SIGMA Commissioner\` (18 notes, MOC home + Hardware/Concepts/Architecture folders, all `[[wikilinked]]`, 0 broken links). Covers hardware ([[ifm AL1590/AL4042]], Wellauto), concepts (IO-Link basics, Discovery protocols, AutoDriver, Port config, PROFINET DA-AR, OPC UA, IODD vs GSDML), roadmap, server install, AI-for-SIGMA, open questions, session log, design constraints.
+- This vault is a HUMAN-FACING knowledge brain (graph view, cross-links). `JOURNAL.md` here remains the authoritative cross-account history; the vault's Session Log is a lightweight mirror. Both Claude accounts can read/write the vault directly (plain .md files).
+
 ### 2026-07-21 — Multi-protocol scan: EtherNet/IP ListIdentity + IoT-Core subnet sweep (commit 94636e5)
 - Hicham hit "scan finds nothing" with the AL4042 connected — DCP is PROFINET-only, the AL4042 ignores it (had to Add-by-IP manually). Built auto-discovery for non-DCP devices.
 - **Correction to earlier claim:** the AL4042 does NOT speak EtherNet/IP — port 44818 is closed (ListIdentity got no reply, unicast either). It's Modbus TCP (502) + IoT-Core HTTP (80) only. So ListIdentity alone wouldn't have found it; the IoT-Core sweep is what does.
