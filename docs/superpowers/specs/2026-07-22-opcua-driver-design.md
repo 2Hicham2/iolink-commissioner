@@ -57,7 +57,7 @@ Implements the existing `VendorDriver` contract so **nothing downstream changes*
 Interface (same as other drivers):
 - `probe(ip) -> int | None` — connect, browse for `IOLinkMasterSet`, return port count (or None if not an OPC UA IO-Link master).
 - `read_ports(ip) -> list[PortInfo]` — per port: mode (from `PortMode`), live DI/DO value (from `SIOProcessData` when in DI/DO), connected-device info (from `Information`/`ConfiguredDevice`).
-- `write_port_mode(ip, port, mode)` — set `Configuration.PortMode`, then call `UpdateConfiguration`.
+- `write_port_mode(ip, port, mode)` — **hybrid (revised after live validation 2026-07-22):** the standardized `Configuration.PortMode` node is **read-only** on the AL1590, and its `UpdateConfiguration` method needs config values (CycleTime/VendorID/…) the ifm firmware returns `BadNotImplemented` for. So: if the **ifm IoT-Core namespace** (`http://ifm.com/IoTCore/`) is present, write via the ifm `iolinkmaster/port[N]/mode/setdata` method with the JSON payload string `{"value":N}` (ifm ints: 0=Disabled,1=DI,2=DO,3=IO-Link) — **validated live**. Otherwise fall back to the standardized `UpdateConfiguration` (non-ifm masters; unvalidated pending such hardware).
 - `write_port_name(ip, port, name) -> bool` — returns **False** (standard model has no clean per-port name write; capability off). See Deferred.
 - `write_port_unit(...)` — raises `DriverError("unit_not_writable")`.
 - `capabilities() -> dict` — `{can_write_mode: True, can_write_name: False, can_write_unit: False, name_readback: False}`.
