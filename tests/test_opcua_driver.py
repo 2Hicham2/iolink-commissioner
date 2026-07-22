@@ -32,6 +32,21 @@ def test_capabilities(fake_server):
     assert caps == {"can_write_mode": True, "can_write_name": False,
                     "can_write_unit": False, "name_readback": False}
 
+def test_write_port_mode_sets_and_applies(fake_server):
+    d = _driver(fake_server)
+    d.write_port_mode(fake_server.ip, 1, "DO")
+    assert fake_server.get_mode(1) == 4                 # DO index
+    assert fake_server.update_calls[-1] == 1            # UpdateConfiguration called for port 1
+
+def test_write_port_name_is_noop_false(fake_server):
+    assert _driver(fake_server).write_port_name(fake_server.ip, 1, "x") is False
+
+def test_write_port_unit_raises(fake_server):
+    import pytest
+    from iolink.vendors.base import DriverError
+    with pytest.raises(DriverError):
+        _driver(fake_server).write_port_unit(fake_server.ip, 1, "bar")
+
 def test_is_port_node_name_matches_bracketed_and_plain():
     assert _is_port_node_name("port1") is True
     assert _is_port_node_name("port[8]") is True     # real ifm AL1590 form

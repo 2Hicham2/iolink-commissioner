@@ -44,6 +44,15 @@ class OpcUaDriver:
     def read_ports(self, ip: str):
         return asyncio.run(self._read_ports(ip))
 
+    def write_port_mode(self, ip, port, mode):
+        return asyncio.run(self._write_port_mode(ip, port, mode))
+
+    def write_port_name(self, ip, port, name) -> bool:
+        return False  # standardized model has no clean per-port name write
+
+    def write_port_unit(self, ip, port, unit):
+        raise DriverError("unit_not_writable")
+
     # ---- async internals ----
     async def _config(self, ip):
         cfg = load_opcua_config(self._config_path, ip)
@@ -162,3 +171,31 @@ class OpcUaDriver:
                     for i, pn in enumerate(ports)]
         finally:
             await client.disconnect()
+
+    async def _write_port_mode(self, ip, port, mode):
+        cfg = await self._config(ip)
+        client, insec = await self._connect(ip, cfg)
+        ctx = None
+        if not insec:
+            ctx = opcua_session(ip, cfg); client = await ctx.__aenter__()
+        try:
+            _, ports = await self._find_master(client)
+            if not (1 <= port <= len(ports)):
+                raise DriverError("bad_port")
+            pnode = ports[port - 1]
+            pm = await self._child_by_path(pnode, "Configuration", "PortMode")
+            if pm is None:
+                raise DriverError("mode_not_writable")
+            enum_prop = await self._child_by_path(pm, "EnumStrings")
+            texts = [lt.Text for lt in await enum_prop.read_value()] if enum_prop else []
+            from asyncua import ua
+            await pm.write_value(ua.Variant(std_index_for_mode(mode, texts), ua.VariantType.Int32))
+            upd = await self._child_by_path(pnode, "Configuration", "UpdateConfiguration")
+            if upd is not None:
+                parent = await upd.get_parent()
+                await parent.call_method(upd)
+        finally:
+            if ctx is not None:
+                await ctx.__aexit__(None, None, None)
+            elif insec:
+                await client.disconnect()

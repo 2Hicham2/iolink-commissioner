@@ -12,9 +12,22 @@ class FakeIoLinkServer:
         self._modes = {i: 0 for i in range(1, ports + 1)}
         self._sio = {i: False for i in range(1, ports + 1)}
         self._ready = threading.Event()
+        self.update_calls = []
 
-    def set_mode(self, port, val): self._modes[port] = val
+    def set_mode(self, port, val):
+        self._modes[port] = val
+        if self._loop and port in self._pm:
+            asyncio.run_coroutine_threadsafe(
+                self._pm[port][0].write_value(ua.Variant(val, ua.VariantType.Int32)), self._loop
+            ).result(timeout=5)
+
     def set_sio(self, port, val): self._sio[port] = val
+
+    def get_mode(self, port):
+        if self._loop and port in self._pm:
+            fut = asyncio.run_coroutine_threadsafe(self._pm[port][0].read_value(), self._loop)
+            return fut.result(timeout=5)
+        return self._modes[port]
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -46,6 +59,12 @@ class FakeIoLinkServer:
             pm = await conf.add_variable(idx, "PortMode", self._modes[i], ua.VariantType.Int32)
             await pm.add_property(idx, "EnumStrings", [ua.LocalizedText(e) for e in enum])
             await pm.set_writable()
+
+            async def _upd(parent, i=i):
+                self.update_calls.append(i)
+                return []
+            await conf.add_method(idx, "UpdateConfiguration", _upd, [], [])
+
             sio = await pnode.add_object(idx, "SIOProcessData")
             v = await sio.add_variable(idx, "Value", self._sio[i], ua.VariantType.Boolean)
             self._pm[i] = (pm, v)
@@ -53,7 +72,7 @@ class FakeIoLinkServer:
             self._ready.set()
             while True:
                 for i, (pm, v) in self._pm.items():
-                    await pm.write_value(ua.Variant(self._modes[i], ua.VariantType.Int32))
+                    self._modes[i] = await pm.read_value()
                     await v.write_value(ua.Variant(self._sio[i], ua.VariantType.Boolean))
                 await asyncio.sleep(0.1)
 
