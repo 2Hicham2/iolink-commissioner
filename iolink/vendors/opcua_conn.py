@@ -29,13 +29,13 @@ async def opcua_session(ip: str, config: dict):
     client = Client(f"opc.tcp://{ip}:{port}", timeout=config.get("timeout", 12))
     if config.get("app_uri"):
         client.application_uri = config["app_uri"]
-    await client.set_security(
-        SecurityPolicyBasic256Sha256, config["cert"], config["key"],
-        mode=ua.MessageSecurityMode.SignAndEncrypt)
     if config.get("auth") == "userpass":
         client.set_user(config.get("username", ""))
         client.set_password(config.get("password", ""))
     try:
+        await client.set_security(
+            SecurityPolicyBasic256Sha256, config.get("cert"), config.get("key"),
+            mode=ua.MessageSecurityMode.SignAndEncrypt)
         await client.connect()
     except Exception as exc:  # noqa: BLE001 - translate to DriverError taxonomy
         name = type(exc).__name__
