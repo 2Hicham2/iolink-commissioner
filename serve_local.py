@@ -15,7 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from iolink.api import create_app
 from iolink.discovery.dcp import DcpDriver
 from iolink.discovery.enip import list_identity
-from iolink.discovery.sweep import sweep_http
+from iolink.discovery.sweep import sweep_http, sweep_opcua
+from iolink.vendors.opcua import OpcUaDriver
 
 NIC = os.environ["IOLINK_NIC_IP"]
 SUBNET = "192.168.1.0/24"
@@ -30,7 +31,10 @@ app = create_app(
         # IoT-Core HTTP sweep (devices with neither DCP nor EtherNet/IP,
         # e.g. the AL4042: Modbus TCP + IoT-Core only)
         lambda: sweep_http(SUBNET, skip_ips={NIC}),
+        # OPC UA sweep (standardized IO-Link masters answering on 4843)
+        lambda: sweep_opcua(SUBNET, skip_ips={NIC}),
     ],
+    add_drivers=[OpcUaDriver()],
 )
 app.mount("/", StaticFiles(directory=os.path.join(ROOT, "served"), html=True), name="web")
 

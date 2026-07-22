@@ -57,6 +57,9 @@ class OpcUaDriver:
     def write_port_unit(self, ip, port, unit):
         raise DriverError("unit_not_writable")
 
+    def identify(self, ip: str) -> dict:
+        return asyncio.run(self._identify(ip))
+
     # ---- async internals ----
     async def _config(self, ip):
         cfg = load_opcua_config(self._config_path, ip)
@@ -165,6 +168,33 @@ class OpcUaDriver:
             return len(ports)
         finally:
             await client.disconnect()
+
+    async def _identify(self, ip):
+        cfg = await self._config(ip)
+        client, insec = await self._connect(ip, cfg)
+        ctx = None
+        if not insec:
+            ctx = opcua_session(ip, cfg); client = await ctx.__aenter__()
+        try:
+            master, ports = await self._find_master(client)
+            # product/vendor/mac from the standard DeviceSet or Server info if present
+            name_node = await self._child_by_path(client.nodes.objects, "Server", "ServerStatus", "BuildInfo")
+            product = ""
+            try:
+                bi = await name_node.read_value(); product = getattr(bi, "ProductName", "") or ""
+            except Exception:
+                product = ""
+            # The standardized IO-Link OPC UA model doesn't always expose a
+            # MAC address; synthesize a stable, unique key from the IP so the
+            # device stays keyable in inventory storage (which primary-keys
+            # masters on mac).
+            return {"mac": f"opcua:{ip}", "product_code": product, "vendor": "",
+                    "type_string": product, "port_count": len(ports)}
+        finally:
+            if ctx is not None:
+                await ctx.__aexit__(None, None, None)
+            elif insec:
+                await client.disconnect()
 
     async def _read_ports(self, ip):
         cfg = await self._config(ip)

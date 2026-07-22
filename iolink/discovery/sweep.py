@@ -14,6 +14,7 @@ import socket
 from concurrent.futures import ThreadPoolExecutor
 
 HTTP_PORT = 80
+OPCUA_PORT = 4843
 
 
 def _port_open(ip: str, port: int, timeout: float) -> bool:
@@ -44,3 +45,12 @@ def sweep_http(subnet_cidr: str, skip_ips: set[str] | None = None,
         hits = ex.map(lambda ip: ip if _port_open(ip, port, connect_timeout) else None,
                       hosts)
     return [ip for ip in hits if ip]
+
+
+def sweep_opcua(subnet_cidr: str, skip_ips: set[str] | None = None,
+                port: int = OPCUA_PORT, connect_timeout: float = 0.3,
+                max_workers: int = 64) -> list[str]:
+    """Same TCP-connect sweep as sweep_http, targeting the OPC UA port
+    (4843) so standardized IO-Link masters are discoverable too."""
+    return sweep_http(subnet_cidr, skip_ips=skip_ips, port=port,
+                      connect_timeout=connect_timeout, max_workers=max_workers)
