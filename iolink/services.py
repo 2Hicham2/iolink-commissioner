@@ -140,9 +140,21 @@ class AddByIpService:
                         type_string=info.get("type_string", ""),
                         source="add_by_ip")
         c = classify(dev, self._catalog)
-        if c.classification == Classification.UNKNOWN:
-            raise AddByIpError("unrecognized")
         now = datetime.now(timezone.utc).isoformat()
+        if c.classification == Classification.UNKNOWN:
+            # Self-describing driver fallback: if identify() names its own
+            # driver (e.g. an OPC-UA-only master not in the catalog), trust it.
+            hint_driver = info.get("driver")
+            if not hint_driver:
+                raise AddByIpError("unrecognized")
+            m = Master(mac=dev.mac, classification=Classification.LIKELY_MASTER.value,
+                       brand=info.get("vendor", ""), model=info.get("type_string", ""),
+                       driver=hint_driver, kind=info.get("kind", "iolink_master"),
+                       interface_role="single",
+                       ip=ip, port_count=info.get("port_count") or 0,
+                       online=True, last_seen=now)
+            self._inv.upsert(m)
+            return m
         m = Master(mac=dev.mac, classification=c.classification.value,
                    brand=c.brand, model=c.model, driver=c.driver,
                    kind=c.kind, interface_role=c.interface_role,

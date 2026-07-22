@@ -106,3 +106,26 @@ def test_scan_survives_broken_extra_scan(tmp_path):
     res = TestClient(app).post("/api/scan").json()
     assert res["masters"] == 1
     assert res["ip_probed"] == 0 and res["ip_added"] == 0
+
+
+class FakeOpcuaDriver:
+    """Self-describing driver: not in the catalog, but identify() carries
+    its own 'driver'/'kind' hints so AddByIpService can classify it anyway."""
+    def identify(self, ip):
+        return {"mac": f"opcua:{ip}", "product_code": "", "vendor": "ACME",
+                "type_string": "Generic IO-Link Master", "port_count": 8,
+                "driver": "opcua", "kind": "iolink_master"}
+
+
+def test_scan_stores_self_describing_driver_hint_when_catalog_unknown(tmp_path):
+    app = create_app(FakeDcp(), db_path=str(tmp_path / "t3.db"),
+                     edge_subnet="192.168.1.0/24",
+                     extra_scans=[lambda: ["10.0.0.5"]],
+                     add_drivers=[FakeOpcuaDriver()])
+    client = TestClient(app)
+    res = client.post("/api/scan").json()
+    assert res["ip_added"] == 1
+    masters = client.get("/api/masters").json()
+    m = next(m for m in masters if m["mac"] == "opcua:10.0.0.5")
+    assert m["driver"] == "opcua"
+    assert m["port_count"] == 8

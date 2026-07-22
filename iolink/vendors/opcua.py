@@ -189,7 +189,8 @@ class OpcUaDriver:
             # device stays keyable in inventory storage (which primary-keys
             # masters on mac).
             return {"mac": f"opcua:{ip}", "product_code": product, "vendor": "",
-                    "type_string": product, "port_count": len(ports)}
+                    "type_string": product, "port_count": len(ports),
+                    "driver": "opcua", "kind": "iolink_master"}
         finally:
             if ctx is not None:
                 await ctx.__aexit__(None, None, None)

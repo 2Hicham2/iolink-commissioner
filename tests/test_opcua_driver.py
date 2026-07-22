@@ -53,6 +53,20 @@ def test_write_port_unit_raises(fake_server):
     with pytest.raises(DriverError):
         _driver(fake_server).write_port_unit(fake_server.ip, 1, "bar")
 
+@pytest.fixture()
+def ifm_fake_server():
+    srv = FakeIoLinkServer(ports=2, port=48402, ifm=True)
+    srv.start()
+    yield srv
+    srv.stop()
+
+def test_write_port_mode_routes_through_ifm_setdata(ifm_fake_server):
+    d = _driver(ifm_fake_server)
+    d.write_port_mode(ifm_fake_server.ip, 1, "DO")
+    assert ifm_fake_server.ifm_setdata_calls[-1] == (1, '{"value":2}')  # ifm DO=2
+    ports = d.read_ports(ifm_fake_server.ip)
+    assert ports[0].mode == "DO"
+
 def test_is_port_node_name_matches_bracketed_and_plain():
     assert _is_port_node_name("port1") is True
     assert _is_port_node_name("port[8]") is True     # real ifm AL1590 form

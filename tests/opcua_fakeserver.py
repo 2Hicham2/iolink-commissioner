@@ -1,10 +1,15 @@
-import asyncio, threading
+import asyncio, json, threading
 from asyncua import Server, ua
 
 IOLINK_NS_URI = "http://opcfoundation.org/UA/IOLink/"
+IFM_NS_URI = "http://ifm.com/IoTCore/"
+
+# ifm IoT-Core mode int -> standardized PortMode enum index used below
+# (0=Disabled/DEACTIVATED, 1=DI/DI_C/Q, 2=DO/DO_C/Q, 3=IO-Link/IOL_AUTOSTART)
+_IFM_TO_STD_INDEX = {0: 0, 1: 3, 2: 4, 3: 2}
 
 class FakeIoLinkServer:
-    def __init__(self, ports=2, port=48401):
+    def __init__(self, ports=2, port=48401, ifm=False):
         self.ip = "127.0.0.1"; self._port = port
         self.endpoint = f"opc.tcp://127.0.0.1:{port}/iolink"
         self.cert_dir = "secrets/opcua"
@@ -13,6 +18,8 @@ class FakeIoLinkServer:
         self._sio = {i: False for i in range(1, ports + 1)}
         self._ready = threading.Event()
         self.update_calls = []
+        self._ifm = ifm
+        self.ifm_setdata_calls = []
 
     def set_mode(self, port, val):
         self._modes[port] = val
@@ -75,6 +82,26 @@ class FakeIoLinkServer:
             sio = await pnode.add_object(idx, "SIOProcessData")
             v = await sio.add_variable(idx, "Value", self._sio[i], ua.VariantType.Boolean)
             self._pm[i] = (pm, v)
+
+        if self._ifm:
+            ifm_idx = await self._srv.register_namespace(IFM_NS_URI)
+            ifm_root = await objects.add_object(ifm_idx, "IoTCore")
+            iolinkmaster = await ifm_root.add_object(ifm_idx, "iolinkmaster")
+            for i in range(1, self._n + 1):
+                ifm_port = await iolinkmaster.add_object(ifm_idx, f"port[{i}]")
+                mode_node = await ifm_port.add_object(ifm_idx, "mode")
+
+                async def _setdata(parent, value, i=i):
+                    raw = value.Value if isinstance(value, ua.Variant) else value
+                    self.ifm_setdata_calls.append((i, raw))
+                    ival = json.loads(raw)["value"]
+                    await self._pm[i][0].write_value(
+                        ua.Variant(_IFM_TO_STD_INDEX[ival], ua.VariantType.Int32))
+                    return []
+
+                await mode_node.add_method(ifm_idx, "setdata", _setdata,
+                                           [ua.VariantType.String], [])
+
         async with self._srv:
             self._ready.set()
             while True:

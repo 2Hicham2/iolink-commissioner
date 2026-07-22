@@ -16,6 +16,7 @@ from iolink.api import create_app
 from iolink.discovery.dcp import DcpDriver
 from iolink.discovery.enip import list_identity
 from iolink.discovery.sweep import sweep_http, sweep_opcua
+from iolink.vendors.ifm_io import IfmIoDriver
 from iolink.vendors.opcua import OpcUaDriver
 
 NIC = os.environ["IOLINK_NIC_IP"]
@@ -34,7 +35,7 @@ app = create_app(
         # OPC UA sweep (standardized IO-Link masters answering on 4843)
         lambda: sweep_opcua(SUBNET, skip_ips={NIC}),
     ],
-    add_drivers=[OpcUaDriver()],
+    add_drivers=[IfmIoDriver(), OpcUaDriver()],
 )
 app.mount("/", StaticFiles(directory=os.path.join(ROOT, "served"), html=True), name="web")
 
