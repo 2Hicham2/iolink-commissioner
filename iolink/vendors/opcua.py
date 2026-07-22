@@ -27,12 +27,10 @@ class OpcUaDriver:
     IO-Link companion spec. Same VendorDriver contract as AutoDriver."""
 
     def __init__(self, ip=None, config_path="secrets/opcua/opcua_config.json",
-                 cert_dir="secrets/opcua", _endpoint=None, _insecure=False):
+                 cert_dir="secrets/opcua"):
         self._ip = ip
         self._config_path = config_path
         self._cert_dir = cert_dir
-        self._endpoint = _endpoint      # test override
-        self._insecure = _insecure      # test override: NoSecurity + anonymous
 
     def capabilities(self) -> dict:
         return {"can_write_mode": True, "can_write_name": False,
@@ -63,11 +61,6 @@ class OpcUaDriver:
     # ---- async internals ----
     async def _config(self, ip):
         cfg = load_opcua_config(self._config_path, ip)
-        if self._insecure:
-            cfg = dict(cfg); cfg["_insecure"] = True
-            if self._endpoint:
-                cfg["_endpoint"] = self._endpoint
-            return cfg
         host = socket.gethostname()
         app_uri = f"urn:{host}:sigma-commissioner"
         cert, key = await ensure_client_cert(self._cert_dir, app_uri, host)
@@ -75,12 +68,10 @@ class OpcUaDriver:
         return cfg
 
     async def _connect(self, ip, cfg):
-        # test path: plain client, no security, anonymous
-        if cfg.get("_insecure"):
-            from asyncua import Client
-            client = Client(cfg.get("_endpoint") or f"opc.tcp://{ip}:4843", timeout=10)
-            await client.connect()
-            return client, True
+        """Production always connects through the secured `opcua_session`
+        (returns None here so callers take that path). A test-only subclass
+        overrides this to connect without security to a fake server — the
+        insecure path deliberately does NOT exist in the production driver."""
         return None, False
 
     async def _find_master(self, client):

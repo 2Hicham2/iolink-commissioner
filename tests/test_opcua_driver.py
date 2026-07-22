@@ -1,7 +1,7 @@
 import asyncio
 import pytest
-from iolink.vendors.opcua import OpcUaDriver, _is_port_node_name
-from tests.opcua_fakeserver import FakeIoLinkServer  # Step 3 helper
+from iolink.vendors.opcua import _is_port_node_name
+from tests.opcua_fakeserver import FakeIoLinkServer, InsecureOpcUaDriver
 
 @pytest.fixture()
 def fake_server():
@@ -11,9 +11,9 @@ def fake_server():
     srv.stop()
 
 def _driver(srv):
-    # config forces anonymous + no security to match the fake server
-    return OpcUaDriver(ip=srv.ip, config_path="nonexistent.json", cert_dir=srv.cert_dir,
-                       _endpoint=srv.endpoint, _insecure=True)
+    # test-only subclass: connects to the fake server without security
+    return InsecureOpcUaDriver(srv.endpoint, ip=srv.ip,
+                               config_path="nonexistent.json", cert_dir=srv.cert_dir)
 
 def test_probe_returns_port_count(fake_server):
     assert _driver(fake_server).probe(fake_server.ip) == 2

@@ -1,6 +1,28 @@
 import asyncio, json, threading
 from asyncua import Server, ua
 
+from iolink.vendors.opcua import OpcUaDriver
+
+
+class InsecureOpcUaDriver(OpcUaDriver):
+    """Test-only driver that connects to a fake server with NoSecurity +
+    anonymous. Keeps the security-bypass path OUT of the production driver:
+    it overrides the connection seam instead of the production class carrying
+    an `_insecure` toggle."""
+
+    def __init__(self, endpoint, **kw):
+        super().__init__(**kw)
+        self._endpoint = endpoint
+
+    async def _config(self, ip):
+        return {"_endpoint": self._endpoint}
+
+    async def _connect(self, ip, cfg):
+        from asyncua import Client
+        client = Client(cfg.get("_endpoint") or f"opc.tcp://{ip}:4843", timeout=10)
+        await client.connect()
+        return client, True
+
 IOLINK_NS_URI = "http://opcfoundation.org/UA/IOLink/"
 IFM_NS_URI = "http://ifm.com/IoTCore/"
 
