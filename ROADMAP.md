@@ -60,7 +60,6 @@ Snapshot date: 2026-07-21. Companion to [JOURNAL.md](JOURNAL.md) (history) — t
 
 | # | Item | Why | Size |
 |---|------|-----|------|
-| 5 | **IODD support** — upload an IODD file, configure the *sensor's own parameters* over the master's REST gateway (ISDU read/write) | Full sensor commissioning, not just port setup | L |
 | 6 | **Modbus TCP driver + register-map catalog** | Wellauto AUCP 12DIOP port config (blocked on obtaining its register map); generic Modbus-only devices | M |
 | 7 | **Deploy on the Linux edge box** on the plant segment | The real production home (M1 smoke test pending) | M |
 | 8 | **Auth + audit log** | Who changed which port, when — plant requirement | M |
@@ -69,12 +68,17 @@ Snapshot date: 2026-07-21. Companion to [JOURNAL.md](JOURNAL.md) (history) — t
 
 | # | Item | Why | Size |
 |---|------|-----|------|
-| 9 | **EtherNet/IP config path** (CIP objects / EDS) | Configure EtherNet/IP-only devices, not just discover them | L |
-| 10 | **PROFINET DA-AR** (acyclic Read/Write Record without a PLC) | Port config on fieldbus-only masters — needs a PROFINET controller stack, no ready Python lib | XL |
 | 11 | **Balluff / Turck concrete faceplates + drivers** | Broaden brand coverage beyond what AutoDriver self-describes | M |
 | 12 | **mDNS discovery** | 4th discovery protocol, some brands announce via mDNS | S |
 
 Sizes: S ≈ hours · M ≈ a day-ish · L ≈ several days · XL ≈ project-scale.
+
+## ⛔ Dropped (2026-07-22 decision)
+
+North star is now **REST + OPC UA = configure any master with an IoT interface.** These were dropped as not worth the time:
+- **IODD sensor-parameter config** — we configure the master's ports, not the sensor's internals.
+- **GSDML + PROFINET DA-AR** — port config on fieldbus-only masters needed a licensed PROFINET stack (XL). Fieldbus-only masters stay **discover / set-IP / blink only**.
+- **EtherNet/IP config path** — same rationale; discovery of EtherNet/IP devices stays, config does not.
 
 ---
 
