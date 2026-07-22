@@ -27,6 +27,12 @@ def test_read_ports_maps_mode_and_value(fake_server):
     assert ports[0].mode == "DI" and ports[0].value == "High"
     assert ports[1].mode == "IO-Link"
 
+def test_identify_synthesizes_mac_and_port_count(fake_server):
+    info = _driver(fake_server).identify(fake_server.ip)
+    assert set(["mac", "product_code", "vendor", "type_string", "port_count"]).issubset(info)
+    assert info["mac"] == f"opcua:{fake_server.ip}"
+    assert info["port_count"] == 2
+
 def test_capabilities(fake_server):
     caps = _driver(fake_server).capabilities()
     assert caps == {"can_write_mode": True, "can_write_name": False,

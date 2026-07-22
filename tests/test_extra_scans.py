@@ -1,12 +1,14 @@
 """EtherNet/IP List Identity parsing, IoT-Core sweep, and the extra_scans
 wiring of /api/scan (DCP + candidate-IP pipeline)."""
+import inspect
 import struct
 
 from fastapi.testclient import TestClient
 
 from iolink.api import create_app
 from iolink.discovery.enip import parse_reply, _REQUEST, _CMD_LIST_IDENTITY
-from iolink.discovery.sweep import sweep_http
+from iolink.discovery.sweep import sweep_http, OPCUA_PORT
+from iolink.discovery import sweep as sweep_mod
 from iolink.models import RawDevice
 
 
@@ -57,6 +59,11 @@ def test_sweep_rejects_bad_cidr():
 def test_sweep_skips_own_ip():
     # /30 has 2 hosts; skipping both leaves nothing to probe.
     assert sweep_http("127.0.0.9/30", skip_ips={"127.0.0.9", "127.0.0.10"}) == []
+
+
+def test_sweep_opcua_default_port_is_4843():
+    assert OPCUA_PORT == 4843
+    assert inspect.signature(sweep_mod.sweep_opcua).parameters["port"].default == 4843
 
 
 # ---------- /api/scan extra_scans wiring ----------
