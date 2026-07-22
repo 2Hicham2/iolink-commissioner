@@ -21,7 +21,14 @@ class FakeIoLinkServer:
                 self._pm[port][0].write_value(ua.Variant(val, ua.VariantType.Int32)), self._loop
             ).result(timeout=5)
 
-    def set_sio(self, port, val): self._sio[port] = val
+    def set_sio(self, port, val):
+        # Write straight to the live node (like set_mode) so a fast client read
+        # can't race the 0.1s poll loop.
+        self._sio[port] = val
+        if self._loop and port in self._pm:
+            asyncio.run_coroutine_threadsafe(
+                self._pm[port][1].write_value(ua.Variant(val, ua.VariantType.Boolean)), self._loop
+            ).result(timeout=5)
 
     def get_mode(self, port):
         if self._loop and port in self._pm:
