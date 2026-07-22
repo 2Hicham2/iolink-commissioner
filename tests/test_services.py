@@ -85,6 +85,36 @@ def test_set_ip_remote_io_uses_driver_ip(tmp_path):
     assert inv.get("aa").ip == "192.168.1.61"
 
 
+def test_set_ip_iot_master_uses_driver_not_dcp(tmp_path):
+    # A multiprotocol master's IoT interface (kind=iolink_master, role=iot)
+    # must set its IP over IoT-Core via the vendor driver — NOT via DCP, which
+    # times out on the IoT port. Regression for the DcpTimeoutError bug.
+    from iolink.models import Master
+    inv = Inventory(str(tmp_path / "t.db"))
+    inv.upsert(Master(mac="00:02:01:10:c1:aa", classification="likely_master",
+                      driver="auto", kind="iolink_master", interface_role="iot",
+                      ip="169.254.9.9"))
+    calls = {}
+
+    class FakeIo:
+        def set_ip(self, ip, new_ip, netmask, gateway, permanent=True):
+            calls["args"] = (ip, new_ip, netmask)
+        def identify(self, ip):
+            return {"mac": "00:02:01:10:c1:aa", "product_code": "AL1590"}
+
+    class ExplodingDcp:  # must NOT be called for an IoT master
+        def set_ip(self, *a, **k):
+            raise AssertionError("DCP used for an IoT-interface master")
+        def identify_all(self):
+            return []
+
+    svc = IpService(driver=ExplodingDcp(), inventory=inv, edge_subnet="192.168.1.0/24",
+                    io_driver_lookup=lambda name: FakeIo())
+    svc.set_ip("00:02:01:10:c1:aa", "192.168.1.10", "255.255.255.0", "", True)
+    assert calls["args"] == ("169.254.9.9", "192.168.1.10", "255.255.255.0")
+    assert inv.get("00:02:01:10:c1:aa").ip == "192.168.1.10"
+
+
 def test_blink_remote_io_uses_driver(tmp_path):
     from iolink.inventory import Inventory
     from iolink.services import IpService

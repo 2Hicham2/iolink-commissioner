@@ -67,7 +67,14 @@ class IpService:
         if not check.ok:
             raise IpWriteError(check.status)
         m = self._inv.get(mac)
-        if m and m.kind == "remote_io" and self._io_lookup is not None:
+        # DCP IP-set only works on a fieldbus/PROFINET interface. Devices
+        # reachable over an IoT interface (remote-IO modules, and multiprotocol
+        # masters' IoT port) must be reconfigured over IoT-Core via their vendor
+        # driver — DCP would just time out on them.
+        use_iot = (m is not None and self._io_lookup is not None
+                   and (m.kind == "remote_io"
+                        or m.interface_role in ("iot", "single")))
+        if use_iot:
             drv = self._io_lookup(m.driver)
             drv.set_ip(m.ip, ip, netmask, gateway, permanent)
             try:

@@ -23,7 +23,7 @@ def _base_handler(req):
 def test_identify_returns_mac_and_product():
     d = IfmIoDriver(client=make_client(_base_handler))
     info = d.identify("192.168.1.250")
-    assert info["mac"] == "00:02:01:70:15:5B"
+    assert info["mac"] == "00:02:01:70:15:5b"   # normalized to lowercase
     assert info["product_code"] == "AL4042"
     assert info["port_count"] == 8
 

@@ -190,7 +190,14 @@ class AutoDriver:
     def identify(self, ip: str) -> dict:
         product = self._get(ip, "deviceinfo/productcode")
         vendor = self._get(ip, "deviceinfo/vendor")
-        mac = self._get(ip, "fieldbussetup/network/macaddress")
+        # Prefer the MAC of the interface we actually reached (the IoT bridge
+        # br0 on a multiprotocol master) over the fieldbus MAC, and normalize
+        # case, so an add-by-IP entry keys to the SAME MAC as DCP discovery
+        # instead of creating a duplicate row.
+        mac = self._get(ip, "network/br0/macaddress") or \
+            self._get(ip, "fieldbussetup/network/macaddress")
+        if mac:
+            mac = mac.lower()
         try:
             prof = self._profile(ip)
         except Exception:
@@ -201,6 +208,13 @@ class AutoDriver:
 
     def set_ip(self, ip: str, new_ip: str, netmask: str = "255.255.255.0",
                gateway: str = "", permanent: bool = True) -> None:
+        # A multiprotocol master's IoT interface has its OWN IP under
+        # network/br0 (separate from the fieldbus IP at fieldbussetup/network).
+        # Prefer br0 when present so we reconfigure the interface we're actually
+        # connected to, not the fieldbus port.
+        if self._has_br0(ip):
+            self._set_ip_br0(ip, new_ip, netmask, gateway)
+            return
         base = "fieldbussetup/network"
         self._req(ip, f"{base}/ipaddress/setdata", data={"newvalue": new_ip})
         self._req(ip, f"{base}/subnetmask/setdata", data={"newvalue": netmask})
@@ -208,3 +222,22 @@ class AutoDriver:
             self._req(ip, f"{base}/ipdefaultgateway/setdata",
                       data={"newvalue": gateway})
         self._req(ip, f"{base}/setblock")
+
+    def _has_br0(self, ip: str) -> bool:
+        """True if the device exposes an IoT-interface network at network/br0."""
+        try:
+            self._req(ip, "network/br0/ipv4/mode/getdata")
+            return True
+        except DriverError:
+            return False
+
+    def _set_ip_br0(self, ip: str, new_ip: str, netmask: str, gateway: str) -> None:
+        """Set the IoT interface's static IP via network/br0. The address block
+        is written first (while still in the current mode, so a failure changes
+        nothing), then the interface is switched to Static (mode 1)."""
+        base = "network/br0/ipv4"
+        self._req(ip, f"{base}/address0/setblock",
+                  data={"datatoset": {"address": new_ip, "subnetmask": netmask}})
+        if gateway:
+            self._req(ip, f"{base}/gateway/setdata", data={"newvalue": gateway})
+        self._req(ip, f"{base}/mode/setdata", data={"newvalue": 1})  # 1 = Static

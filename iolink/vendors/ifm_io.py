@@ -44,9 +44,22 @@ class IfmIoDriver:
     def identify(self, ip: str) -> dict:
         product = self._req(ip, "/deviceinfo/productcode/getdata")["data"]["value"]
         vendor = self._req(ip, "/deviceinfo/vendor/getdata")["data"]["value"]
-        mac = self._req(ip, "/fieldbussetup/network/macaddress/getdata")["data"]["value"]
-        return {"mac": mac, "product_code": product, "vendor": vendor,
+        return {"mac": self._mac(ip), "product_code": product, "vendor": vendor,
                 "type_string": product, "port_count": self._port_count(ip)}
+
+    def _mac(self, ip: str) -> str:
+        # Prefer the IoT bridge (br0) MAC — the interface we actually reached —
+        # over the fieldbus MAC, and normalize case, so an add-by-IP entry keys
+        # to the SAME MAC as DCP discovery instead of duplicating the row.
+        for path in ("/network/br0/macaddress/getdata",
+                     "/fieldbussetup/network/macaddress/getdata"):
+            try:
+                v = self._req(ip, path)["data"]["value"]
+                if v:
+                    return v.lower()
+            except DriverError:
+                continue
+        return ""
 
     _PINS = ("pin4", "pin2")
 
