@@ -11,6 +11,13 @@ from iolink.vendors.opcua_model import mode_from_enum_text, std_index_for_mode
 IOLINK_NS_URI = "http://opcfoundation.org/UA/IOLink/"
 
 
+def _is_port_node_name(name: str) -> bool:
+    """True for a per-port BrowseName like 'port1' or 'port[8]', False for
+    the 'Ports' container folder or anything else. Handles both the
+    bracketed form used by real masters (port[8]) and the plain form."""
+    return re.match(r"(?i)^port\[?\d+\]?$", name or "") is not None
+
+
 class OpcUaDriver:
     """Configures IO-Link master ports over the standardized OPC UA
     IO-Link companion spec. Same VendorDriver contract as AutoDriver."""
@@ -85,7 +92,7 @@ class OpcUaDriver:
                 return
             for ch in await node.get_children():
                 bn = await ch.read_browse_name()
-                if re.match(r"(?i)^port\d+$", bn.Name) and (await ch.get_children()):
+                if _is_port_node_name(bn.Name) and (await ch.get_children()):
                     ports.append((bn.Name, ch))
                 else:
                     await collect(ch, depth + 1)

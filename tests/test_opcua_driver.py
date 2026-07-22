@@ -1,6 +1,6 @@
 import asyncio
 import pytest
-from iolink.vendors.opcua import OpcUaDriver
+from iolink.vendors.opcua import OpcUaDriver, _is_port_node_name
 from tests.opcua_fakeserver import FakeIoLinkServer  # Step 3 helper
 
 @pytest.fixture()
@@ -31,3 +31,12 @@ def test_capabilities(fake_server):
     caps = _driver(fake_server).capabilities()
     assert caps == {"can_write_mode": True, "can_write_name": False,
                     "can_write_unit": False, "name_readback": False}
+
+def test_is_port_node_name_matches_bracketed_and_plain():
+    assert _is_port_node_name("port1") is True
+    assert _is_port_node_name("port[8]") is True     # real ifm AL1590 form
+    assert _is_port_node_name("PORT[3]") is True
+    assert _is_port_node_name("Ports") is False       # container folder
+    assert _is_port_node_name("ports") is False
+    assert _is_port_node_name("portfolio") is False
+    assert _is_port_node_name("") is False
