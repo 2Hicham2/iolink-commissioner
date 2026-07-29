@@ -1,11 +1,15 @@
+import os
 from dataclasses import asdict
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 from iolink.catalog import Catalog
 from iolink.identity import IdentityError, IdentityService
 from iolink.inventory import Inventory
+from iolink.iodd.params import ParamError, ParamService
+from iolink.iodd.provider import LocalProvider
+from iolink.iodd.store import IoddStore, IoddStoreError
 from iolink.isdu_service import IsduError, IsduService
 from iolink.ports import PortService, PortError
 from iolink.services import (AddByIpError, AddByIpService, DiscoveryService,
@@ -52,6 +56,12 @@ class IsduWriteRequest(BaseModel):
     confirm: str
 
 
+class ParamWriteRequest(BaseModel):
+    # {"index:subindex": value}. Values are typed as the IODD describes them,
+    # so this is deliberately untyped here and validated against the IODD.
+    changes: dict
+
+
 class LocationRequest(BaseModel):
     line: str = ""
     machine: str = ""
@@ -82,6 +92,10 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     port_svc = PortService(inv, driver_lookup)
     identity_svc = IdentityService(inv, driver_lookup)
     isdu_svc = IsduService(inv, driver_lookup)
+    iodd_store = IoddStore(
+        os.path.join(os.path.dirname(os.path.abspath(db_path)) or ".", "iodd"),
+        db_path)
+    param_svc = ParamService(inv, driver_lookup, [LocalProvider(iodd_store)])
     add_svc = AddByIpService(catalog, inv,
                              drivers=add_drivers if add_drivers is not None
                              else [IfmIoDriver()])
@@ -230,6 +244,62 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
                                   body.value, body.confirm)
         except IsduError as e:
             _isdu_fail(e)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+
+    # An IODD package is a few hundred kB; the largest observed is under 200 kB.
+    # An upload endpoint without a bound is a denial-of-service waiting to happen.
+    _MAX_IODD_BYTES = 5 * 1024 * 1024
+
+    @app.post("/api/iodd")
+    async def upload_iodd(request: Request):
+        """Accepts the ZIP as the raw request body rather than multipart, so the
+        edge deployment does not need python-multipart for one endpoint. A
+        browser posts a File object directly as the body."""
+        body = await request.body()
+        if len(body) > _MAX_IODD_BYTES:
+            raise HTTPException(status_code=422, detail="iodd_too_large")
+        if not body:
+            raise HTTPException(status_code=422, detail="iodd_invalid")
+        try:
+            return iodd_store.add(body)
+        except IoddStoreError as e:
+            raise HTTPException(status_code=422, detail=e.status)
+
+    @app.get("/api/iodd")
+    def list_iodd():
+        return iodd_store.list()
+
+    @app.delete("/api/iodd/{vendor_id}/{device_id}")
+    def delete_iodd(vendor_id: int, device_id: int):
+        if not iodd_store.delete(vendor_id, device_id):
+            raise HTTPException(status_code=404, detail="not_found")
+        return {"ok": True}
+
+    _PARAM_STATUS = {"not_found": 404, "no_ip": 409, "no_iodd": 409,
+                     "no_identity": 409, "isdu_unsupported": 501,
+                     "param_out_of_range": 422, "param_read_only": 422,
+                     "unknown_param": 422}
+
+    def _param_fail(exc: ParamError):
+        raise HTTPException(status_code=_PARAM_STATUS.get(exc.status, 502),
+                            detail=exc.status)
+
+    @app.get("/api/masters/{mac}/ports/{port}/params")
+    def get_params(mac: str, port: int, role: str = "maintenance"):
+        try:
+            return param_svc.read(mac, port, role)
+        except ParamError as e:
+            _param_fail(e)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+
+    @app.put("/api/masters/{mac}/ports/{port}/params")
+    def put_params(mac: str, port: int, body: ParamWriteRequest):
+        try:
+            return param_svc.write(mac, port, body.changes)
+        except ParamError as e:
+            _param_fail(e)
         except DriverError as e:
             raise HTTPException(status_code=502, detail=e.status)
 
