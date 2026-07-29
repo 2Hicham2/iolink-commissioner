@@ -181,11 +181,26 @@ panel.
 
 ## 4. The parser
 
-### 4.1 Package layout
+### 4.1 Package layout — corrected against real files, 2026-07-29
 
-An IODD package is a ZIP containing one device XML (`*-IODD1.1.xml` or
-`*-IODD1.0.1.xml`), optional icons/images, and sometimes the standard-definitions
-XML. Only the device XML is parsed. Images are ignored in S3.
+A package is a ZIP containing the device XML **plus one translation file per
+language**, and optional images. Observed in the ifm PN7070 package: nine XML
+members — `...-IODD1.1.xml` and `-de`, `-es`, `-fr`, `-it`, `-kr`, `-pt`, `-ru`,
+`-zh` variants.
+
+Three consequences, all verified:
+
+1. **Select the device file by ROOT ELEMENT, never by filename.** Every member
+   carries `IODD1.1` in its name. The device file's root is `<IODevice>`;
+   a translation's root is `<ExternalTextDocument>`.
+2. **Store the whole package.** Keeping only the device XML would discard every
+   language, and the French labels this app needs live in `...-fr.xml`.
+3. **Every observed file begins with a UTF-8 BOM.** `ET.fromstring` on bytes
+   handles it; decoding to `str` first would not.
+
+Namespaces differ by version — IODD 1.0 declares
+`http://www.io-link.com/IODD/2009/11`, IODD 1.1 declares `.../2010/10` — which is
+why the parser strips namespaces rather than matching them.
 
 ### 4.2 Structure walked
 
@@ -209,19 +224,39 @@ ExternalTextCollection
 ### 4.3 Rules the parser must follow
 
 - **Every label is indirect.** Names, descriptions and enum labels are `textId`
-  references into `ExternalTextCollection`. Language preference: **French →
-  English → primary language → the raw textId**. Falling back to the textId rather
-  than to an empty string keeps an untranslated field identifiable instead of blank.
+  references. The device file carries `ExternalTextCollection` with a
+  `PrimaryLanguage`; **other languages live in the sibling translation files**, each
+  an `ExternalTextDocument` with a `Language xml:lang="fr"` element and `Text
+  id`/`value` entries. Resolution therefore reads the device file's primary
+  language and overlays the `-fr` member when present. Preference: **French →
+  English → primary → the raw textId**. Falling back to the textId rather than to
+  an empty string keeps an untranslated field identifiable instead of blank.
+  Confirmed present in the ifm package: `TI_ProductDescr0` = "Capteur de pression
+  électronique, 0...400 bar, G 1/4 A".
 - **`DatatypeRef` must be resolved** against `DatatypeCollection`. A variable's
   type is frequently a reference, not an inline definition.
 - **`accessRights`** (`ro` / `wo` / `rw`) is carried through to the UI. A read-only
   parameter is displayed, never editable.
-- **Role menu sets.** IODD 1.1 provides three. The app defaults to
-  **Maintenance** — the commissioning view — with a switch to **Specialist** for
-  the complete set. Observer is not offered: it is a read-only operator view and
-  this is a commissioning tool.
-- **IODD 1.0 has no role menu sets.** Those files expose a single menu tree, which
-  is presented as the only view with the role switch hidden.
+- **Role menu sets.** The app defaults to **Maintenance** — the commissioning
+  view — with a switch to **Specialist** for the complete set. Observer is not
+  offered: it is a read-only operator view and this is a commissioning tool.
+- **CORRECTED 2026-07-29: IODD 1.0 also has role menu sets.** This spec previously
+  claimed 1.0 files expose a single menu tree. The real
+  `ifm-...-IODD1.0.1.xml` fixture contains `ObserverRoleMenuSet`,
+  `MaintenanceRoleMenuSet` and `SpecialistRoleMenuSet`, exactly as 1.1 does. The
+  role handling is therefore version-independent, and no `menus["default"]`
+  fallback is needed for these files. Keep the fallback only for a file that
+  genuinely lacks role sets, and hide the UI switch whenever fewer than two roles
+  are present.
+- **`Datatype` kind comes from the `xsi:type` attribute**, not the tag name —
+  `<Datatype xsi:type="UIntegerT" bitLength="16"/>`. Record items use
+  `<SimpleDatatype xsi:type="..."/>`. The attribute is namespaced
+  (`{http://www.w3.org/2001/XMLSchema-instance}type`).
+- **Enums are `SingleValue value=` elements each containing their own `Name
+  textId=`**, which must not be confused with the variable's own `Name`. Ranges
+  are `ValueRange lowerValue/upperValue`.
+- **Scaling is pervasive**, not exceptional: `unitCode`, `gradient`, `offset` and
+  `displayFormat` appear 86 times in the ifm file and 26+ in the SICK one.
 - **A menu can reference a single record item**, not just a whole variable
   (`RecordItemRef`). The parser flattens each referenced item into its own
   displayable parameter carrying its parent's index.
@@ -318,9 +353,11 @@ same index is silently overwritten.
   never from the filename or from user input.
 - **Re-upload** of an existing key replaces it, and the response says so
   explicitly rather than silently overwriting.
-- **Storage:** the extracted device XML on disk under a data directory, with a
-  SQLite row carrying the key, product name, IODD version, upload time and file
-  path. Parsed results are cached in memory per key, invalidated on replace.
+- **Storage:** the **whole ZIP** on disk under a data directory, with a SQLite row
+  carrying the key, product name, IODD version, upload time and file path. The
+  package is kept intact rather than just the device XML, because translations are
+  sibling members (§4.1). Parsed results are cached in memory per key, invalidated
+  on replace.
 - **Delete** removes both row and file. Ports resolving to it simply fall back to
   the expert panel.
 - **Secrets rule unchanged:** the IODD directory holds vendor reference material,
@@ -455,13 +492,16 @@ confirm the physical behaviour changed as expected.
 
 ## 13. Open questions
 
-1. **Is `bitOffset` counted from the LSB of the whole index payload?** The IODD
-   specification says yes; this is verified against the sample files in the first
-   implementation task, because an inverted offset is S3's most likely silent bug.
+1. ~~**Is `bitOffset` counted from the LSB of the whole index payload?**~~
+   **RESOLVED 2026-07-29 — yes.** The SICK UM30 record lays out subindex 1 at
+   `bitOffset="0"` with `bitLength="4"`, then subindex 2 at `bitOffset="4"`,
+   ascending from the least significant bit. The codec's assumption is correct as
+   written.
 2. **Do the sample IODDs use `DatatypeRef` heavily enough to need a resolution
    cache?** Decided during the same task; a plain dict lookup is the default.
-3. **Which language do the ifm IODDs actually ship?** If French is absent, the
-   English fallback carries the UI, which is acceptable but worth knowing.
+3. ~~**Which language do the ifm IODDs actually ship?**~~ **RESOLVED 2026-07-29 —
+   French is present**, as a separate `-fr.xml` member, with real translated
+   labels. The UI can be genuinely French.
 4. **Does the AL1590 support subindex-addressed ISDU writes?** If yes, records get
    a faster path. The read-modify-write default works either way.
 5. **What is `decode_parameter`'s full contract?** Confirmed it requires

@@ -6,6 +6,7 @@ otherwise resolve for the wrong sensor and write to the wrong indices.
 import io
 import os
 import sqlite3
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timezone
 
@@ -21,9 +22,12 @@ class IoddStoreError(Exception):
 def _device_xml(zip_bytes: bytes) -> bytes:
     """The device description out of an IODD package.
 
-    A package also carries icons and sometimes the standard-definitions file,
-    so prefer the member whose name marks it as the IODD; fall back to the only
-    XML present.
+    Selection is by ROOT ELEMENT, not by filename. A real package ships the
+    device file alongside one translation file per language, and every one of
+    them carries "IODD1.1" in its name — picking by name would eventually
+    return `...-de.xml` and parse a translation as if it were the device.
+    The device file is the one whose root is <IODevice>; translations are
+    <ExternalTextDocument>.
     """
     try:
         archive = zipfile.ZipFile(io.BytesIO(zip_bytes))
@@ -33,8 +37,19 @@ def _device_xml(zip_bytes: bytes) -> bytes:
     xmls = [n for n in archive.namelist() if n.lower().endswith(".xml")]
     if not xmls:
         raise IoddStoreError("iodd_invalid")
-    named = [n for n in xmls if "iodd" in n.lower()]
-    return archive.read(named[0] if named else xmls[0])
+
+    fallback = None
+    for name in xmls:
+        data = archive.read(name)
+        if fallback is None:
+            fallback = data
+        try:
+            root = ET.fromstring(data)
+        except ET.ParseError:
+            continue
+        if root.tag.rsplit("}", 1)[-1] == "IODevice":
+            return data
+    return fallback
 
 
 class IoddStore:
@@ -62,9 +77,12 @@ class IoddStore:
 
         key = (desc.vendor_id, desc.device_id)
         replaced = self.get(*key) is not None
-        path = os.path.join(self._dir, f"{desc.vendor_id}-{desc.device_id}.xml")
+        # Keep the WHOLE package, not just the device XML: translations ship as
+        # sibling members (`...-fr.xml`), so storing only the device file would
+        # discard every language but the primary one.
+        path = os.path.join(self._dir, f"{desc.vendor_id}-{desc.device_id}.zip")
         with open(path, "wb") as fh:
-            fh.write(xml)
+            fh.write(zip_bytes)
         self._conn.execute(
             'INSERT INTO iodds ("vendor_id","device_id","product_name",'
             '"iodd_version","uploaded_at","path") VALUES (?,?,?,?,?,?) '
@@ -92,9 +110,9 @@ class IoddStore:
             return None
         try:
             with open(row["path"], "rb") as fh:
-                desc = parse_iodd(fh.read())
-        except (OSError, IoddParseError):
-            return None          # row without a readable file: treat as absent
+                desc = parse_iodd(_device_xml(fh.read()))
+        except (OSError, IoddParseError, IoddStoreError):
+            return None          # row without a readable package: treat as absent
         self._cache[key] = desc
         return desc
 
