@@ -11,3 +11,7 @@ frontend/dist/
 iolink_local.db
 iolink_local.db-*
 secrets/
+
+# Tooling scratch and editor backups
+.superpowers/
+docs/.$*.drawio.bkp
