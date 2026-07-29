@@ -10,6 +10,7 @@ from iolink.inventory import Inventory
 from iolink.iodd.params import ParamError, ParamService
 from iolink.iodd.provider import LocalProvider
 from iolink.iodd.store import IoddStore, IoddStoreError
+from iolink.iodd.units import UnitTable
 from iolink.isdu_service import IsduError, IsduService
 from iolink.ports import PortService, PortError
 from iolink.services import (AddByIpError, AddByIpService, DiscoveryService,
@@ -92,10 +93,14 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     port_svc = PortService(inv, driver_lookup)
     identity_svc = IdentityService(inv, driver_lookup)
     isdu_svc = IsduService(inv, driver_lookup)
-    iodd_store = IoddStore(
-        os.path.join(os.path.dirname(os.path.abspath(db_path)) or ".", "iodd"),
-        db_path)
-    param_svc = ParamService(inv, driver_lookup, [LocalProvider(iodd_store)])
+    iodd_dir = os.path.join(
+        os.path.dirname(os.path.abspath(db_path)) or ".", "iodd")
+    iodd_store = IoddStore(iodd_dir, db_path)
+    # Unit symbols come from a StandardDefinitions document dropped into the
+    # IODD directory. Absent one, values render without a unit rather than with
+    # a guessed one.
+    param_svc = ParamService(inv, driver_lookup, [LocalProvider(iodd_store)],
+                             units=UnitTable.from_dir(iodd_dir))
     add_svc = AddByIpService(catalog, inv,
                              drivers=add_drivers if add_drivers is not None
                              else [IfmIoDriver()])

@@ -14,6 +14,7 @@ import logging
 
 from iolink.iodd import codec
 from iolink.iodd.types import Menu, Param
+from iolink.iodd.units import UnitTable
 from iolink.inventory import Inventory
 from iolink.vendors.base import DriverError
 
@@ -48,10 +49,12 @@ def _same(a, b) -> bool:
 
 
 class ParamService:
-    def __init__(self, inventory: Inventory, driver_lookup, providers: list):
+    def __init__(self, inventory: Inventory, driver_lookup, providers: list,
+                 units: UnitTable | None = None):
         self._inv = inventory
         self._lookup = driver_lookup
         self._providers = providers
+        self._units = units or UnitTable()
 
     # --- resolution ---------------------------------------------------------
 
@@ -80,11 +83,16 @@ class ParamService:
                 return master, driver, provider, desc
         raise ParamError("no_iodd")
 
-    @staticmethod
-    def _serialise(param: Param, value) -> dict:
+    def _serialise(self, param: Param, value) -> dict:
         return {"key": param.key, "name": param.name,
                 "description": param.description, "access": param.access,
-                "value": value, "unit": param.unit,
+                "value": value,
+                # `unit` is the raw IODD code; `unit_symbol` is the display
+                # form, empty when no unit table is installed. The UI shows the
+                # symbol and nothing else — "30 1137" reads as a number times a
+                # number, which is worse than "30" with no unit at all.
+                "unit": param.unit,
+                "unit_symbol": self._units.symbol(param.unit),
                 "minimum": param.minimum, "maximum": param.maximum,
                 "values": {str(k): v for k, v in param.values.items()},
                 "kind": param.datatype.kind}
@@ -135,6 +143,9 @@ class ParamService:
 
         return {"provider": provider.name, "role": role, "roles": roles,
                 "product_name": desc.product_name,
+                # Lets the UI say "no unit table installed" rather than leaving
+                # the user to wonder why every value is unitless.
+                "units_loaded": self._units.loaded,
                 "menus": [build(menu) for menu in menus]}
 
     # --- write --------------------------------------------------------------
