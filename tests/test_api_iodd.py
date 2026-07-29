@@ -29,6 +29,28 @@ MINIMAL = b"""<?xml version="1.0"?>
   </DeviceFunction>
 </ProfileBody></IODevice>"""
 
+# A minimal package that also carries process data, for the process-data
+# endpoint: a Menu referencing `V_ProcessDataInput`, whose layout is described
+# by `<ProcessDataIn>` rather than declared as an ordinary Variable.
+WITH_PDIN = b"""<?xml version="1.0"?>
+<IODevice><ProfileBody>
+  <DeviceIdentity vendorId="310" deviceId="399" vendorName="ifm"/>
+  <DeviceFunction><UserInterface><MenuCollection>
+    <Menu id="P"><VariableRef variableId="V_ProcessDataInput"/></Menu>
+  </MenuCollection>
+  <MaintenanceRoleMenuSet><ParameterMenu menuId="P"/></MaintenanceRoleMenuSet>
+  </UserInterface>
+  <ProcessDataCollection><ProcessData>
+  <ProcessDataIn>
+    <Datatype xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:type="UIntegerT" bitLength="16"/>
+    <Name textId="TI_PD"/>
+  </ProcessDataIn>
+  </ProcessData></ProcessDataCollection>
+  <VariableCollection/>
+  </DeviceFunction>
+</ProfileBody></IODevice>"""
+
 
 def _zip(xml=MINIMAL):
     buf = io.BytesIO()
@@ -55,9 +77,10 @@ class FakeDriver:
 class FakeVendor:
     def __init__(self):
         self.isdu = {61: b"\x0b\xb8"}
+        self.pdin = b"\x04\xb0"
         self.caps = {"can_write_name": True, "can_write_unit": False,
                      "can_write_mode": True, "can_read_isdu": True,
-                     "can_write_isdu": True}
+                     "can_write_isdu": True, "can_read_pdin": True}
 
     def capabilities(self):
         return self.caps
@@ -74,6 +97,9 @@ class FakeVendor:
 
     def write_isdu(self, ip, port, index, subindex, raw):
         self.isdu[index] = raw
+
+    def read_process_data(self, ip, port):
+        return self.pdin
 
     def write_port_name(self, ip, port, name):
         pass
@@ -200,3 +226,33 @@ def test_a_driver_without_isdu_is_501(iodd_client):
 def test_unknown_master_is_404(iodd_client):
     client, _ = iodd_client
     assert client.get("/api/masters/zz/ports/1/params").status_code == 404
+
+
+# --- process-data endpoint ----------------------------------------------------
+
+def test_process_data_returns_live_values(iodd_client):
+    client, _ = iodd_client
+    client.post("/api/iodd", content=_zip(WITH_PDIN))
+    r = client.get(f"/api/masters/{MAC}/ports/1/process-data")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["values"]
+    assert body["values"][0]["source"] == "pdin"
+
+
+def test_process_data_with_no_device_plugged_in_is_404(iodd_client):
+    client, vendor = iodd_client
+    client.post("/api/iodd", content=_zip(WITH_PDIN))
+    vendor.pdin = b""
+    r = client.get(f"/api/masters/{MAC}/ports/1/process-data")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "no_device"
+
+
+def test_process_data_on_a_master_without_pdin_support_is_501(iodd_client):
+    client, vendor = iodd_client
+    client.post("/api/iodd", content=_zip(WITH_PDIN))
+    vendor.caps = dict(vendor.caps, can_read_pdin=False)
+    r = client.get(f"/api/masters/{MAC}/ports/1/process-data")
+    assert r.status_code == 501
+    assert r.json()["detail"] == "pdin_unsupported"

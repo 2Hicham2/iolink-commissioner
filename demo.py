@@ -6,9 +6,11 @@ box (set IOLINK_NIC_IP to the edge's IP on the masters' segment).
 
     python demo.py        # then open http://127.0.0.1:8099
 """
+import math
 import os
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
@@ -87,11 +89,15 @@ class FakeVendor:
             self._isdu[(port, 0x15)] = info["serialnumber"].encode()
             self._isdu[(port, 0x16)] = b"AA"
             self._isdu[(port, 0x17)] = b"1.4.0"
+        # The PN7070 gates every menu on index 551, its unit selection: 0 MPa,
+        # 1 bar, 2 psi. Leaving it unset shows all three variants at once, which
+        # is what the IODD condition handling exists to prevent.
+        self._isdu[(2, 551)] = b"\x01"
 
     def capabilities(self):
         return {"can_write_name": True, "can_write_unit": False,
                 "can_write_mode": True, "can_read_isdu": True,
-                "can_write_isdu": True}
+                "can_write_isdu": True, "can_read_pdin": True}
 
     def read_leaf(self, ip, port, leaf):
         info = DEMO_SENSORS.get(port)
@@ -125,6 +131,23 @@ class FakeVendor:
 
     def write_port_unit(self, ip, port, unit):
         raise NotImplementedError
+
+    def read_process_data(self, ip, port):
+        # Only port 2 has an IODD (the real PN7070); every other port,
+        # including port 1's TA2105, has nothing to decode process data with.
+        if port != 2:
+            return b""
+        # Sweep smoothly over the sensor's declared 0..420 range so the UI
+        # visibly updates, instead of jittering randomly like a flaky reading.
+        t = time.monotonic()
+        measurement = int(210 + 210 * math.sin(t / 5))
+        out1 = 1 if measurement > 300 else 0
+        out2 = 1 if measurement > 380 else 0
+        bits = (out2 << 1) | out1
+        # The PN7070 packs a 14-bit measurement above 2 status bits (OUT2 then
+        # OUT1) into one 16-bit process data word.
+        word = (measurement << 2) | bits
+        return word.to_bytes(2, "big")
 
 
 def build_app():

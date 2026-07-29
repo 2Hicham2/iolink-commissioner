@@ -502,3 +502,36 @@ def test_an_unreadable_condition_is_not_cached(tmp_path):
     drv.reads.clear()
     svc.read_process_data("aa", 1)
     assert drv.reads == [61], "it should try again rather than give up"
+
+
+def test_an_empty_condition_payload_is_unread_not_zero(tmp_path):
+    """int.from_bytes(b"", "big") is 0, which is a legal unit setting. Treating
+    an empty read as a value silently presents one variant as fact."""
+    sp = Param(index=583, subindex=0, name="SP1", description="", access="rw",
+               datatype=Datatype(kind="UIntegerT", bit_length=16))
+    desc = DeviceDescription(vendor_id=310, device_id=399, menus={"maintenance": [
+        Menu(name="Param", submenus=[
+            Menu(name="MPa", params=[sp], condition=(551, 0)),
+            Menu(name="bar", params=[sp], condition=(551, 1)),
+        ])]})
+    drv = FakeDriver()
+    drv.isdu = {551: b"", 583: b"\x00\x10"}
+    svc, *_ = _svc(tmp_path, provider=FakeProvider(desc), drv=drv)
+    out = svc.read("aa", 1, "maintenance")
+    assert [m["name"] for m in out["menus"][0]["submenus"]] == ["MPa", "bar"]
+
+
+def test_a_condition_genuinely_set_to_zero_still_filters(tmp_path):
+    """The guard above must not break the device that really is set to 0."""
+    sp = Param(index=583, subindex=0, name="SP1", description="", access="rw",
+               datatype=Datatype(kind="UIntegerT", bit_length=16))
+    desc = DeviceDescription(vendor_id=310, device_id=399, menus={"maintenance": [
+        Menu(name="Param", submenus=[
+            Menu(name="MPa", params=[sp], condition=(551, 0)),
+            Menu(name="bar", params=[sp], condition=(551, 1)),
+        ])]})
+    drv = FakeDriver()
+    drv.isdu = {551: b"\x00", 583: b"\x00\x10"}
+    svc, *_ = _svc(tmp_path, provider=FakeProvider(desc), drv=drv)
+    out = svc.read("aa", 1, "maintenance")
+    assert [m["name"] for m in out["menus"][0]["submenus"]] == ["MPa"]

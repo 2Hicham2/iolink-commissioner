@@ -59,13 +59,18 @@ def _applicable(menus: list, payloads: dict) -> list:
 
     A condition whose variable could not be read is kept rather than dropped.
     Hiding a parameter because of a failed read would be a silent omission.
+
+    An EMPTY payload counts as unread, not as zero. `int.from_bytes(b"", "big")`
+    is 0, which is a legal setting on every device we have seen — so treating it
+    as a value silently picks whichever variant happens to be gated on 0 and
+    presents it as fact. That is how the demo ended up displaying MPa.
     """
     kept = []
     for menu in menus:
         if menu.condition:
             index, expected = menu.condition
             raw = payloads.get(index)
-            if raw is not None and int.from_bytes(raw, "big") != expected:
+            if raw and int.from_bytes(raw, "big") != expected:
                 continue
         kept.append(Menu(name=menu.name, params=menu.params,
                          submenus=_applicable(menu.submenus, payloads),

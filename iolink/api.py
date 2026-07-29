@@ -284,7 +284,8 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     _PARAM_STATUS = {"not_found": 404, "no_ip": 409, "no_iodd": 409,
                      "no_identity": 409, "isdu_unsupported": 501,
                      "param_out_of_range": 422, "param_read_only": 422,
-                     "unknown_param": 422}
+                     "unknown_param": 422, "no_device": 404,
+                     "pdin_unsupported": 501}
 
     def _param_fail(exc: ParamError):
         raise HTTPException(status_code=_PARAM_STATUS.get(exc.status, 502),
@@ -294,6 +295,15 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     def get_params(mac: str, port: int, role: str = "maintenance"):
         try:
             return param_svc.read(mac, port, role)
+        except ParamError as e:
+            _param_fail(e)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+
+    @app.get("/api/masters/{mac}/ports/{port}/process-data")
+    def get_process_data(mac: str, port: int, role: str = "maintenance"):
+        try:
+            return param_svc.read_process_data(mac, port, role)
         except ParamError as e:
             _param_fail(e)
         except DriverError as e:
