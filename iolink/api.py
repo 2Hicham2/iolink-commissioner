@@ -4,7 +4,9 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from iolink.catalog import Catalog
+from iolink.identity import IdentityError, IdentityService
 from iolink.inventory import Inventory
+from iolink.isdu_service import IsduError, IsduService
 from iolink.ports import PortService, PortError
 from iolink.services import (AddByIpError, AddByIpService, DiscoveryService,
                              IpService, IpWriteError)
@@ -19,6 +21,10 @@ class IpRequest(BaseModel):
     netmask: str = "255.255.255.0"
     gateway: str = ""
     permanent: bool = True
+    # Restart the device so a stored address is applied. Off by default: a
+    # restart drops the device's I/O, which is not something to do to a running
+    # machine without being asked.
+    restart: bool = False
 
 
 class AddByIpRequest(BaseModel):
@@ -30,6 +36,20 @@ class PortRequest(BaseModel):
     unit: str = ""
     mode: str = ""
     settings: dict | None = None
+
+
+class IsduReadRequest(BaseModel):
+    index: int
+    subindex: int = 0
+
+
+class IsduWriteRequest(BaseModel):
+    index: int
+    subindex: int = 0
+    value: str
+    # Must repeat `value` exactly. This is what makes the frontend's
+    # confirmation dialog meaningful rather than decorative.
+    confirm: str
 
 
 class LocationRequest(BaseModel):
@@ -60,6 +80,8 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     ip_svc = IpService(driver, inv, edge_subnet, io_driver_lookup=driver_lookup,
                        blink_seconds=blink_seconds, blink_runner=blink_runner)
     port_svc = PortService(inv, driver_lookup)
+    identity_svc = IdentityService(inv, driver_lookup)
+    isdu_svc = IsduService(inv, driver_lookup)
     add_svc = AddByIpService(catalog, inv,
                              drivers=add_drivers if add_drivers is not None
                              else [IfmIoDriver()])
@@ -101,9 +123,20 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     @app.post("/api/masters/{mac}/ip")
     def set_ip(mac: str, body: IpRequest):
         try:
-            ip_svc.set_ip(mac, body.ip, body.netmask, body.gateway, body.permanent)
+            ip_svc.set_ip(mac, body.ip, body.netmask, body.gateway, body.permanent,
+                          body.restart)
         except IpWriteError as e:
             raise HTTPException(status_code=409, detail=e.status)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+        return {"ok": True}
+
+    @app.post("/api/masters/{mac}/reboot")
+    def reboot(mac: str):
+        try:
+            ip_svc.reboot(mac)
+        except IpWriteError as e:
+            raise HTTPException(status_code=404, detail=e.status)
         except DriverError as e:
             raise HTTPException(status_code=502, detail=e.status)
         return {"ok": True}
@@ -141,6 +174,62 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         except PortError as e:
             code = 404 if e.status == "not_found" else 409
             raise HTTPException(status_code=code, detail=e.status)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+
+    _IDENTITY_STATUS = {"not_found": 404, "no_ip": 409, "isdu_unsupported": 501}
+
+    def _identity_fail(exc: IdentityError):
+        raise HTTPException(status_code=_IDENTITY_STATUS.get(exc.status, 502),
+                            detail=exc.status)
+
+    @app.get("/api/masters/{mac}/identity")
+    def get_identity(mac: str):
+        try:
+            return identity_svc.cached(mac)
+        except IdentityError as e:
+            _identity_fail(e)
+
+    @app.post("/api/masters/{mac}/identity/refresh")
+    def refresh_identity(mac: str):
+        try:
+            return identity_svc.refresh(mac)
+        except IdentityError as e:
+            _identity_fail(e)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+
+    @app.post("/api/masters/{mac}/ports/{port}/identity/confirm")
+    def confirm_identity(mac: str, port: int):
+        try:
+            return identity_svc.confirm(mac, port)
+        except IdentityError as e:
+            _identity_fail(e)
+
+    _ISDU_STATUS = {"not_found": 404, "no_ip": 409, "isdu_unsupported": 501,
+                    "isdu_index_forbidden": 422, "isdu_confirm_mismatch": 422,
+                    "isdu_bad_hex": 422}
+
+    def _isdu_fail(exc: IsduError):
+        raise HTTPException(status_code=_ISDU_STATUS.get(exc.status, 502),
+                            detail=exc.status)
+
+    @app.post("/api/masters/{mac}/ports/{port}/isdu")
+    def read_isdu(mac: str, port: int, body: IsduReadRequest):
+        try:
+            return isdu_svc.read(mac, port, body.index, body.subindex)
+        except IsduError as e:
+            _isdu_fail(e)
+        except DriverError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+
+    @app.put("/api/masters/{mac}/ports/{port}/isdu")
+    def write_isdu(mac: str, port: int, body: IsduWriteRequest):
+        try:
+            return isdu_svc.write(mac, port, body.index, body.subindex,
+                                  body.value, body.confirm)
+        except IsduError as e:
+            _isdu_fail(e)
         except DriverError as e:
             raise HTTPException(status_code=502, detail=e.status)
 

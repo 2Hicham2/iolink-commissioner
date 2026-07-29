@@ -11,3 +11,5 @@ class DeviceProfile:
     productname_path: str | None = None        # "iolinkmaster/port[{i}]/iolinkdevice/productname"
     name_write_path: str | None = None         # "iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
     name_write_kind: str | None = None         # "appspecifictag" | "iolwriteacyclic" | None
+    isdu_read_path: str | None = None          # "iolinkmaster/port[{i}]/iolinkdevice/iolreadacyclic"
+    isdu_write_path: str | None = None         # "iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"

@@ -90,6 +90,15 @@ class PortInfo:
     hold_level: Optional[str] = None
     pin: str = ""
     phys_port: Optional[int] = None
+    # Identity of the IO-Link device plugged into this port. Read live by the
+    # identity service; blank on drivers that cannot do acyclic access.
+    vendor_id: Optional[int] = None
+    device_id: Optional[int] = None
+    vendor_name: str = ""
+    product_name: str = ""
+    serial: str = ""
+    hw_rev: str = ""
+    fw_rev: str = ""
 
 
 @dataclass
@@ -109,3 +118,14 @@ class Port:
     phys_port: Optional[int] = None
     name_written: bool = False
     unit_written: bool = False
+    # Cached sensor identity. This is not only a cache: the stored copy is the
+    # baseline that makes sensor-swap detection possible.
+    vendor_id: Optional[int] = None
+    device_id: Optional[int] = None
+    vendor_name: str = ""
+    product_name: str = ""
+    serial: str = ""
+    hw_rev: str = ""
+    fw_rev: str = ""
+    identity_read_at: str = ""
+    identity_confirmed_at: str = ""

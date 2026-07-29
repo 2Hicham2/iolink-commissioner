@@ -1,6 +1,7 @@
 import time
 
-from iolink.vendors.base import DriverError, iot_request
+from iolink import isdu
+from iolink.vendors.base import DriverError, iot_request, address_write, ADDR_WRITE
 from iolink.vendors.detectors import detect_iolink_master, detect_remote_io
 from iolink.models import PortInfo
 
@@ -48,12 +49,12 @@ class AutoDriver:
         caps.setdefault("name_readback", False)
         return caps
 
-    def _req(self, ip, adr, data=None):
+    def _req(self, ip, adr, data=None, **kw):
         """Send one IoT-Core request with a leading-slash adr, matching the
         addressing the proven ifm/ifm_io drivers use on real hardware."""
         if not adr.startswith("/"):
             adr = "/" + adr
-        return self._request(ip, adr, data=data)
+        return self._request(ip, adr, data=data, **kw)
 
     def _get(self, ip, path):
         try:
@@ -64,6 +65,27 @@ class AutoDriver:
             return None               # device answered, but this path/code isn't available
         except KeyError:
             return None               # test-fake convention for an unknown path
+
+    def read_isdu(self, ip: str, port: int, index: int, subindex: int = 0) -> bytes:
+        prof = self._profile(ip)
+        if prof is None or not prof.isdu_read_path:
+            raise NotImplementedError("isdu_unsupported")
+        res = self._req(ip, prof.isdu_read_path.format(i=port) + "/getdata",
+                        data={"index": index, "subindex": subindex})
+        hexv = (res.get("data") or {}).get("value") or ""
+        try:
+            return isdu.hex_to_bytes(hexv)
+        except ValueError:
+            return b""
+
+    def write_isdu(self, ip: str, port: int, index: int, subindex: int,
+                   raw: bytes) -> None:
+        prof = self._profile(ip)
+        if prof is None or not prof.isdu_write_path:
+            raise NotImplementedError("isdu_unsupported")
+        self._req(ip, prof.isdu_write_path.format(i=port) + "/setdata",
+                  data={"index": index, "subindex": subindex,
+                        "value": isdu.bytes_to_hex(raw)})
 
     def read_ports(self, ip: str):
         prof = self._profile(ip)
@@ -179,6 +201,23 @@ class AutoDriver:
                 v = int(v)
             self._req(ip, f"{base}/{leaf}/setdata", data={"newvalue": v})
 
+    def is_reachable(self, ip: str) -> bool:
+        """Cheap liveness check for polling after an address change. Deliberately
+        short and non-retrying: the caller polls, so a slow failure here would
+        multiply into minutes."""
+        try:
+            self._req(ip, "deviceinfo/productcode/getdata", timeout=2, retries=0)
+            return True
+        except DriverError:
+            return False
+
+    def reboot(self, ip: str) -> None:
+        """Restart the device. Some interfaces (the ifm fieldbus network) only
+        store a new address and apply it at boot, so a restart is what actually
+        moves the device. The reply is lost by definition — the device is already
+        going down — so a transport failure here is success."""
+        address_write(lambda: self._req(ip, "firmware/reboot", **ADDR_WRITE))
+
     def blink(self, ip: str, pulses: int = 6, interval: float = 0.5) -> None:
         """Flash the module status LED via the IoT-Core 'signal' service.
         One call is too brief to notice, so fire a short burst."""
@@ -215,29 +254,52 @@ class AutoDriver:
         if self._has_br0(ip):
             self._set_ip_br0(ip, new_ip, netmask, gateway)
             return
+        # fieldbussetup/network is a BLOCK parameter: writing its leaves one at a
+        # time is rejected (IoT-Core 400), and so is a partial block — all four
+        # fields must go in a single setblock. Missing fields are filled from the
+        # device's current values, and dhcp is forced to 0 (static) so the static
+        # address we just assigned survives a reboot.
         base = "fieldbussetup/network"
-        self._req(ip, f"{base}/ipaddress/setdata", data={"newvalue": new_ip})
-        self._req(ip, f"{base}/subnetmask/setdata", data={"newvalue": netmask})
-        if gateway:
-            self._req(ip, f"{base}/ipdefaultgateway/setdata",
-                      data={"newvalue": gateway})
-        self._req(ip, f"{base}/setblock")
+        block = {"datatoset": {
+            "ipaddress": new_ip,
+            "subnetmask": netmask,
+            "ipdefaultgateway": gateway or self._get(ip, f"{base}/ipdefaultgateway") or "0.0.0.0",
+            "dhcp": 0,
+        }}
+        address_write(lambda: self._req(ip, f"{base}/setblock", data=block, **ADDR_WRITE))
 
     def _has_br0(self, ip: str) -> bool:
-        """True if the device exposes an IoT-interface network at network/br0."""
+        """True if the device exposes an IoT-interface network at network/br0.
+
+        Only a definitive answer from the device ("no such path") means False. If
+        the device is unreachable the error propagates rather than being read as
+        "no br0" — silently falling through to the fieldbus path would reconfigure
+        the wrong interface.
+        """
         try:
-            self._req(ip, "network/br0/ipv4/mode/getdata")
+            self._req(ip, "network/br0/ipv4/mode/getdata", timeout=5, retries=1)
             return True
-        except DriverError:
+        except DriverError as exc:
+            if exc.status.startswith("unreachable"):
+                raise
             return False
 
     def _set_ip_br0(self, ip: str, new_ip: str, netmask: str, gateway: str) -> None:
-        """Set the IoT interface's static IP via network/br0. The address block
-        is written first (while still in the current mode, so a failure changes
-        nothing), then the interface is switched to Static (mode 1)."""
+        """Set the IoT interface's static IP via network/br0. The address block is
+        written first (while still in the current mode, so a failure changes
+        nothing), then the interface is switched to Static (mode 1).
+
+        Each call tolerates a lost response: if the interface was already static
+        the address write moves the device immediately and the later calls answer
+        from an address that no longer exists. Mode is already correct in that
+        case, and IpService verifies at the new address either way.
+        """
         base = "network/br0/ipv4"
-        self._req(ip, f"{base}/address0/setblock",
-                  data={"datatoset": {"address": new_ip, "subnetmask": netmask}})
+        address_write(lambda: self._req(
+            ip, f"{base}/address0/setblock",
+            data={"datatoset": {"address": new_ip, "subnetmask": netmask}}, **ADDR_WRITE))
         if gateway:
-            self._req(ip, f"{base}/gateway/setdata", data={"newvalue": gateway})
-        self._req(ip, f"{base}/mode/setdata", data={"newvalue": 1})  # 1 = Static
+            address_write(lambda: self._req(
+                ip, f"{base}/gateway/setdata", data={"newvalue": gateway}, **ADDR_WRITE))
+        address_write(lambda: self._req(
+            ip, f"{base}/mode/setdata", data={"newvalue": 1}, **ADDR_WRITE))  # 1 = Static

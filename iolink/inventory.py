@@ -7,7 +7,8 @@ from iolink.models import Master, Port
 _COLS = [f.name for f in fields(Master)]
 _PORT_COLS = [f.name for f in fields(Port)]
 _PORT_INT_COLS = ("port", "name_written", "unit_written",
-                  "invert", "debounce_ms", "hold_time_ms", "phys_port")
+                  "invert", "debounce_ms", "hold_time_ms", "phys_port",
+                  "vendor_id", "device_id")
 
 
 class Inventory:
@@ -103,9 +104,12 @@ class Inventory:
             d["name_written"] = bool(d["name_written"])
             d["unit_written"] = bool(d["unit_written"])
             d["invert"] = None if d["invert"] is None else bool(d["invert"])
-            for c in ("debounce_ms", "hold_time_ms", "phys_port"):
+            for c in ("debounce_ms", "hold_time_ms", "phys_port",
+                      "vendor_id", "device_id"):
                 d[c] = None if d[c] is None else int(d[c])
-            for c in ("value", "pin"):
+            for c in ("value", "pin", "vendor_name", "product_name", "serial",
+                      "hw_rev", "fw_rev", "identity_read_at",
+                      "identity_confirmed_at"):
                 if d.get(c) is None:
                     d[c] = ""
             out.append(Port(**d))

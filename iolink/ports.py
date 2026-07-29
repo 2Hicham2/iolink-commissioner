@@ -54,7 +54,18 @@ class PortService:
                      unit_written=s.unit_written if s else False,
                      value=pi.value, invert=pi.invert, debounce_ms=pi.debounce_ms,
                      hold_time_ms=pi.hold_time_ms, hold_level=pi.hold_level,
-                     pin=pi.pin, phys_port=pi.phys_port)
+                     pin=pi.pin, phys_port=pi.phys_port,
+                     # Identity is cached, not live: a port read must not
+                     # silently wipe the baseline that swap detection needs.
+                     vendor_id=s.vendor_id if s else None,
+                     device_id=s.device_id if s else None,
+                     vendor_name=s.vendor_name if s else "",
+                     product_name=s.product_name if s else "",
+                     serial=s.serial if s else "",
+                     hw_rev=s.hw_rev if s else "",
+                     fw_rev=s.fw_rev if s else "",
+                     identity_read_at=s.identity_read_at if s else "",
+                     identity_confirmed_at=s.identity_confirmed_at if s else "")
             self._inv.upsert_port(p)
             ports.append(asdict(p))
         return {"driver": m.driver, "capabilities": driver.capabilities(),

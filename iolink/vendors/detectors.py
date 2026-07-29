@@ -57,16 +57,27 @@ def detect_iolink_master(tree: dict) -> DeviceProfile | None:
     else:
         name_write_kind = None
         name_write_path = None
+    # Acyclic parameter access. Read and write are detected separately: a master
+    # may expose one without the other, and claiming both would turn a missing
+    # endpoint into a runtime failure instead of a hidden button.
+    can_read_isdu = any("iolreadacyclic/getdata" in p for p in paths)
+    can_write_isdu = has_iolwrite
     return DeviceProfile(
         kind="iolink_master",
         port_count=ports,
         capabilities={"can_write_mode": can_mode,
                       "can_write_name": name_write_kind is not None,
-                      "can_write_unit": False},
+                      "can_write_unit": False,
+                      "can_read_isdu": can_read_isdu,
+                      "can_write_isdu": can_write_isdu},
         mode_path="iolinkmaster/port[{i}]/mode" if can_mode else None,
         productname_path="iolinkmaster/port[{i}]/iolinkdevice/productname",
         name_write_path=name_write_path,
         name_write_kind=name_write_kind,
+        isdu_read_path=("iolinkmaster/port[{i}]/iolinkdevice/iolreadacyclic"
+                        if can_read_isdu else None),
+        isdu_write_path=("iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
+                         if can_write_isdu else None),
     )
 
 
@@ -84,5 +95,8 @@ def detect_remote_io(tree: dict) -> DeviceProfile | None:
                       "can_write_unit": False, "can_write_mode": False,
                       "can_write_invert": can_invert,
                       "can_write_debounce": True, "can_write_hold": True,
-                      "can_write_ip": can_ip},
+                      "can_write_ip": can_ip,
+                      # A remote-IO module has no IO-Link device behind a port,
+                      # so there is no acyclic channel to speak to.
+                      "can_read_isdu": False, "can_write_isdu": False},
     )
