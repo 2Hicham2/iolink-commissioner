@@ -62,12 +62,22 @@ export default function App() {
   async function applyIp(body) {
     const r = await api.setIp(editing.mac, body);
     if (r.ok) { setEditing(null); flash("Adresse IP mise à jour"); await load(); }
+    else if (r.body?.detail === "pending_restart") {
+      // The write worked; this device applies its address at boot. Say so —
+      // reporting it as a failure sends the user back to retry a write that
+      // already succeeded.
+      setEditing(null);
+      flash(`Adresse enregistrée — redémarrez l'appareil pour appliquer ${body.ip}`);
+      await load();
+    }
     else {
       const detail = r.body?.detail || "";
       const fr = { used: "déjà utilisée", invalid: "format invalide",
         verify_failed: "vérification échouée" }[detail]
         || (detail.startsWith("unreachable") ? "appareil injoignable — réessayez" : null)
-        || (detail.startsWith("iot_") ? "refusé par l'appareil (config réseau verrouillée)" : null)
+        // Show the device's own error code rather than guessing a cause — a
+        // wrong guess here hid a payload bug behind "config verrouillée".
+        || (detail.startsWith("iot_") ? `refusé par l'appareil (code ${detail.slice(4)})` : null)
         || detail || "échec";
       flash("Erreur : " + fr);
     }

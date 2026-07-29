@@ -4,7 +4,7 @@ export default function ScanBar({ subnet, scanning, onScan, onAddByIp, onRefresh
   return (
     <header className="topbar">
       <div>
-        <h1>Maîtres IO-Link</h1>
+        <h1>Appareils IO-Link</h1>
         <p className="muted">Segment usine · {subnet}</p>
       </div>
       <div className="topbar-actions">

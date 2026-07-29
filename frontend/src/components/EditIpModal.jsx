@@ -2,12 +2,25 @@ import { useState, useEffect, useRef } from "react";
 import { ipToInt, inSubnet } from "../lib/validation.js";
 import Modal from "./Modal.jsx";
 
+// Which transport the backend will actually use for this device, mirroring
+// IpService.set_ip: DCP addresses a master by MAC on its fieldbus interface,
+// while remote-IO modules and IoT interfaces are rewritten over IoT-Core.
+// Announcing "DCP" for an IoT-Core write is how a payload bug stayed hidden.
+export function writeTransport(master) {
+  const viaIot = master.kind === "remote_io"
+    || master.interface_role === "iot" || master.interface_role === "single";
+  return viaIot ? "IoT-Core" : "DCP";
+}
+
 export default function EditIpModal({ master, masters, subnet, onClose, onApply }) {
   const [ip, setIp] = useState(master.ip || "");
   const [mask, setMask] = useState(master.netmask || "255.255.255.0");
   const [gw, setGw] = useState(master.gateway || "");
   const [perm, setPerm] = useState(true);
   const [busy, setBusy] = useState(false);
+  // Some interfaces only store the address and apply it at boot. Restarting is
+  // off by default because it drops the device's I/O.
+  const [restart, setRestart] = useState(false);
 
   const ipRef = useRef(null);
   useEffect(() => { ipRef.current?.focus(); }, []);
@@ -20,12 +33,14 @@ export default function EditIpModal({ master, masters, subnet, onClose, onApply 
   const statusText = { free: "✓ adresse libre", invalid: "✕ format invalide",
     used: "✕ déjà utilisée", out_of_subnet: "⚠ hors du sous-réseau de l'edge" }[status];
   const statusCls = { free: "ok", invalid: "danger", used: "danger", out_of_subnet: "warn" }[status];
+  const transport = writeTransport(master);
 
   async function apply() {
     if (status === "invalid" || status === "used") return;
     setBusy(true);
     try {
-      await onApply({ ip, netmask: mask || "255.255.255.0", gateway: gw, permanent: perm });
+      await onApply({ ip, netmask: mask || "255.255.255.0", gateway: gw,
+                      permanent: perm, restart });
     } finally {
       setBusy(false);
     }
@@ -44,10 +59,23 @@ export default function EditIpModal({ master, masters, subnet, onClose, onApply 
       </div>
       <label className="check-row"><input type="checkbox" checked={perm}
         onChange={(e) => setPerm(e.target.checked)} /> Écrire de façon permanente</label>
-      <div className="note">Le maître est adressé par sa MAC (DCP) — l'écriture fonctionne même en conflit d'IP.</div>
-      <div className="modal-foot"><button onClick={onClose}>Annuler</button>
+      {transport === "IoT-Core" && (
+        <label className="check-row"><input type="checkbox" checked={restart}
+          onChange={(e) => setRestart(e.target.checked)} />
+          Redémarrer pour appliquer <span className="hint">— coupe brièvement les E/S</span></label>
+      )}
+      <div className="note">{transport === "DCP"
+        ? "Le maître est adressé par sa MAC (DCP) — l'écriture fonctionne même en conflit d'IP."
+        : "Certains appareils enregistrent l'adresse et ne l'appliquent qu'au démarrage. Sans redémarrage, l'adresse est écrite mais l'appareil reste joignable à l'ancienne."}</div>
+      {busy && (
+        <div className="busy-hint">
+          <span className="spinner" aria-hidden="true"></span>
+          {restart ? `Redémarrage — l'appareil revient à ${ip}…` : `Vérification à ${ip}…`}
+        </div>
+      )}
+      <div className="modal-foot"><button onClick={onClose} disabled={busy}>Annuler</button>
         <button className="btn-primary" onClick={apply} disabled={busy}>
-          {busy ? "Écriture (DCP)…" : "Appliquer"}</button></div>
+          {busy ? `Écriture (${transport})…` : "Appliquer"}</button></div>
     </Modal>
   );
 }
