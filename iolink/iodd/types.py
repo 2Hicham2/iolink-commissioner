@@ -1,0 +1,59 @@
+"""The vocabulary S3 is written in.
+
+These types are OURS. A provider backed by a master's own IODD manager
+translates into them; no vendor concept (ifm's variable_id, IoT-Core paths,
+ifm JSON shapes) may appear outside iolink/iodd/native.py.
+"""
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Datatype:
+    kind: str                    # UIntegerT | IntegerT | BooleanT | Float32T
+                                 # | StringT | OctetStringT | RecordT | ArrayT
+    bit_length: int
+    bit_offset: int = 0          # from the LSB of the whole index payload
+    gradient: float | None = None
+    offset: float | None = None
+    display_format: str = ""     # e.g. "Dec.2"
+
+
+@dataclass(frozen=True)
+class Param:
+    index: int
+    subindex: int
+    name: str
+    description: str
+    access: str                  # "ro" | "wo" | "rw"
+    datatype: Datatype
+    unit: str = ""
+    minimum: float | None = None
+    maximum: float | None = None
+    values: dict = field(default_factory=dict)   # raw -> label, for enums
+
+    @property
+    def writable(self) -> bool:
+        return self.access in ("rw", "wo")
+
+    @property
+    def key(self) -> str:
+        """`index:subindex` — the write key and the UI's stable identifier."""
+        return f"{self.index}:{self.subindex}"
+
+
+@dataclass(frozen=True)
+class Menu:
+    name: str
+    params: list = field(default_factory=list)    # list[Param]
+    submenus: list = field(default_factory=list)  # list[Menu]
+
+
+@dataclass(frozen=True)
+class DeviceDescription:
+    vendor_id: int
+    device_id: int
+    vendor_name: str = ""
+    product_name: str = ""
+    iodd_version: str = ""
+    menus: dict = field(default_factory=dict)     # role -> list[Menu]
+    warnings: list = field(default_factory=list)
