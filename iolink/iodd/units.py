@@ -16,6 +16,21 @@ pass a path to `load_units`.
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+# Codes DERIVED, not assumed. The PN7070 presents the same 14 bits through three
+# menu variants whose gradients are relative to the stored raw value:
+#
+#     unitCode 1137  gradient 1        <- the raw value itself
+#     unitCode 1132  gradient 0.1      <- 1 bar = 0.1 MPa exactly
+#     unitCode 1141  gradient 14.504   <- 1 bar = 14.5038 psi
+#
+# Those two conversion factors identify MPa and psi uniquely, which fixes the
+# third as bar. The arithmetic forces the mapping; nothing here is a guess, and
+# nothing may be added to this table that cannot be derived the same way.
+#
+# It stays deliberately tiny. `loaded` still reports False without a real
+# StandardDefinitions document, because three codes is not a unit table.
+_DERIVED = {1137: "bar", 1132: "MPa", 1141: "psi"}
+
 
 def _tag(elem) -> str:
     return elem.tag.rsplit("}", 1)[-1]
@@ -82,12 +97,15 @@ class UnitTable:
     def symbol(self, code) -> str:
         """The display symbol for a unit code, or "" when unknown.
 
-        Never falls back to the raw code: "30 1137" reads as a number times a
-        number, which is worse than "30" with no unit at all.
+        An installed table wins; the derived handful covers the pressure codes
+        when none is installed. Never falls back to the raw code: "30 1137"
+        reads as a number times a number, which is worse than "30" with no unit
+        at all.
         """
         if code in (None, ""):
             return ""
         try:
-            return self._map.get(int(code), "")
+            number = int(code)
         except (TypeError, ValueError):
             return str(code) if not str(code).isdigit() else ""
+        return self._map.get(number) or _DERIVED.get(number, "")

@@ -49,7 +49,9 @@ def test_from_dir_finds_the_document(tmp_path):
 def test_from_dir_on_an_empty_directory_is_not_loaded(tmp_path):
     table = UnitTable.from_dir(tmp_path)
     assert table.loaded is False
-    assert table.symbol("1137") == ""
+    # 1137 would resolve from the derived pressure codes; 1234 is genuinely
+    # unknown, which is what this test is about.
+    assert table.symbol("1234") == ""
 
 
 def test_an_unknown_code_never_falls_back_to_the_raw_number(tmp_path):
@@ -57,7 +59,7 @@ def test_an_unknown_code_never_falls_back_to_the_raw_number(tmp_path):
     with no unit at all. And a guessed symbol could label a pressure as a
     temperature — a silent failure that would survive every test."""
     table = UnitTable.from_dir(tmp_path)
-    assert table.symbol("1137") == ""
+    assert table.symbol("1234") == ""
     _table(tmp_path)
     loaded = UnitTable.from_dir(tmp_path)
     assert loaded.symbol("4242") == ""
@@ -72,3 +74,33 @@ def test_blank_and_none_codes_are_blank():
 def test_a_non_numeric_unit_is_passed_through():
     """Some IODDs put a literal symbol where a code is expected."""
     assert UnitTable({}).symbol("bar") == "bar"
+
+
+# --- derived pressure codes --------------------------------------------------
+#
+# These three are forced by the PN7070's own gradients (1 bar = 0.1 MPa,
+# 1 bar = 14.504 psi), not taken on trust from a datasheet.
+
+def test_the_pressure_codes_resolve_without_a_standard_definitions_file():
+    table = UnitTable()
+    assert table.symbol(1137) == "bar"
+    assert table.symbol("1132") == "MPa"
+    assert table.symbol(1141) == "psi"
+
+
+def test_three_codes_is_still_not_a_unit_table():
+    """`loaded` drives the UI's "no unit table installed" notice. Flipping it
+    true would claim coverage we do not have."""
+    assert UnitTable().loaded is False
+
+
+def test_an_installed_table_wins_over_the_derived_codes():
+    assert UnitTable({1137: "bar (std)"}).symbol(1137) == "bar (std)"
+
+
+def test_an_installed_table_still_falls_back_for_codes_it_lacks():
+    assert UnitTable({999: "x"}).symbol(1137) == "bar"
+
+
+def test_an_unknown_code_is_still_never_guessed():
+    assert UnitTable().symbol(1234) == ""
