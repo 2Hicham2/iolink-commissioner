@@ -55,7 +55,12 @@ class FakeDriver:
         self.isdu = {61: b"\x12\x34", 62: b"ABC"}
         self.reads = []
         self.writes = []
-        self.caps = {"can_read_isdu": True, "can_write_isdu": True}
+        self.caps = {"can_read_isdu": True, "can_write_isdu": True,
+                     "can_read_pdin": True}
+        # 0x04B0 = 1200; the measurement occupies bits 2..15, so 1200 >> 2 = 300.
+        self.pdin = b"\x04\xb0"
+        self.pdin_error = ""
+        self.pdin_reads = 0
 
     def capabilities(self):
         return self.caps
@@ -67,6 +72,12 @@ class FakeDriver:
     def write_isdu(self, ip, port, index, subindex, raw):
         self.writes.append((index, raw))
         self.isdu[index] = raw
+
+    def read_process_data(self, ip, port):
+        self.pdin_reads += 1
+        if self.pdin_error:
+            raise DriverError(self.pdin_error)
+        return self.pdin
 
 
 def _svc(tmp_path, provider=None, drv=None, vendor_id=310, device_id=399):
@@ -335,3 +346,159 @@ def test_scaled_values_round_trip_without_reporting_a_false_difference(tmp_path)
     res = svc.write("aa", 1, {"80:0": 30.0})
     assert res[0]["verdict"] == "written"
     assert res[0]["value"] == pytest.approx(30.0)
+
+
+# --- process data ------------------------------------------------------------
+
+def _pd_params():
+    """A PN7070-shaped process data word: 14-bit measurement + two switch bits."""
+    value = Param(index=-1, subindex=1, name="Pression", description="",
+                  access="ro", source="pdin", unit="1137",
+                  datatype=Datatype(kind="IntegerT", bit_length=14, bit_offset=2,
+                                    gradient=1.0, offset=0.0,
+                                    display_format="Dec.0"))
+    out2 = Param(index=-1, subindex=2, name="OUT2", description="", access="ro",
+                 source="pdin", values={"false": "inactif", "true": "actif"},
+                 datatype=Datatype(kind="BooleanT", bit_length=1, bit_offset=1))
+    return value, out2
+
+
+def _pd_desc(condition=None):
+    """Settings and process data in one tree, as a real IODD presents them."""
+    lo, hi, ro = _params()
+    value, out2 = _pd_params()
+    live = Menu(name="Mesure", params=[value, out2], condition=condition)
+    return DeviceDescription(
+        vendor_id=310, device_id=399, product_name="PN7070",
+        menus={"maintenance": [Menu(name="Paramètres", params=[lo, hi, ro],
+                                    submenus=[live])]})
+
+
+def _pd_svc(tmp_path, condition=None):
+    return _svc(tmp_path, provider=FakeProvider(_pd_desc(condition)))
+
+
+def test_the_live_value_is_decoded_through_its_gradient(tmp_path):
+    svc, _, _, _ = _pd_svc(tmp_path)
+    rows = {r["name"]: r for r in svc.read_process_data("aa", 1)["values"]}
+    assert rows["Pression"]["value"] == 300.0
+
+
+def test_only_process_data_is_returned_not_the_settings(tmp_path):
+    """A poll must not drag the whole parameter set along behind it."""
+    svc, _, drv, _ = _pd_svc(tmp_path)
+    out = svc.read_process_data("aa", 1)
+    assert {r["name"] for r in out["values"]} == {"Pression", "OUT2"}
+    assert drv.reads == [], "no ISDU read is needed without a condition"
+
+
+def test_switch_bits_keep_their_iodd_labels(tmp_path):
+    svc, _, _, _ = _pd_svc(tmp_path)
+    rows = {r["name"]: r for r in svc.read_process_data("aa", 1)["values"]}
+    assert rows["OUT2"]["values"] == {"false": "inactif", "true": "actif"}
+    assert rows["OUT2"]["kind"] == "BooleanT"
+
+
+def test_the_decimals_the_iodd_asks_for_reach_the_caller(tmp_path):
+    """Without displayFormat a gradient renders as 3.0000000000000004."""
+    svc, _, _, _ = _pd_svc(tmp_path)
+    rows = {r["name"]: r for r in svc.read_process_data("aa", 1)["values"]}
+    assert rows["Pression"]["display_format"] == "Dec.0"
+
+
+def test_an_empty_port_reads_as_no_device(tmp_path):
+    svc, _, drv, _ = _pd_svc(tmp_path)
+    drv.pdin = b""
+    with pytest.raises(ParamError) as exc:
+        svc.read_process_data("aa", 1)
+    assert exc.value.status == "no_device"
+
+
+def test_a_driver_error_surfaces_its_own_status(tmp_path):
+    svc, _, drv, _ = _pd_svc(tmp_path)
+    drv.pdin_error = "iot_timeout"
+    with pytest.raises(ParamError) as exc:
+        svc.read_process_data("aa", 1)
+    assert exc.value.status == "iot_timeout"
+
+
+def test_a_master_without_process_data_says_so(tmp_path):
+    svc, _, drv, _ = _pd_svc(tmp_path)
+    drv.caps = dict(drv.caps, can_read_pdin=False)
+    with pytest.raises(ParamError) as exc:
+        svc.read_process_data("aa", 1)
+    assert exc.value.status == "pdin_unsupported"
+
+
+def test_process_data_cannot_be_written(tmp_path):
+    """Even though the form and the device both accept the round trip in
+    principle, a measurement is not a setting."""
+    svc, _, drv, _ = _pd_svc(tmp_path)
+    with pytest.raises(ParamError) as exc:
+        svc.write("aa", 1, {"pd:1": 5})
+    assert exc.value.status == "param_read_only"
+    assert drv.writes == [], "nothing may reach the device"
+
+
+def test_the_full_form_shows_the_live_value_too(tmp_path):
+    svc, _, _, _ = _pd_svc(tmp_path)
+    rows = _flat(svc.read("aa", 1))
+    assert rows["Pression"]["value"] == 300.0
+    assert rows["Pression"]["source"] == "pdin"
+    assert rows["SP1"]["source"] == "isdu"
+
+
+def test_an_empty_port_does_not_lose_the_settings_form(tmp_path):
+    """Process data failing is not a reason to hide parameters that read fine."""
+    svc, _, drv, _ = _pd_svc(tmp_path)
+    drv.pdin = b""
+    rows = _flat(svc.read("aa", 1))
+    assert rows["Pression"]["error"] == "no_device"
+    assert rows["SP1"]["error"] == ""
+
+
+# --- polling cost ------------------------------------------------------------
+
+def _cond_svc(tmp_path):
+    """A menu gated on index 61, the shape that makes polling expensive."""
+    return _pd_svc(tmp_path, condition=(61, 0x12))
+
+
+def test_a_repeated_poll_costs_one_request(tmp_path):
+    svc, _, drv, _ = _cond_svc(tmp_path)
+    svc.read_process_data("aa", 1)
+    reads_after_first = len(drv.reads)
+    assert reads_after_first == 1, "the condition is read once"
+
+    svc.read_process_data("aa", 1)
+    assert len(drv.reads) == reads_after_first, "the condition must be cached"
+    assert drv.pdin_reads == 2, "but the value itself is re-read every time"
+
+
+def test_a_write_invalidates_the_cached_condition(tmp_path):
+    """The unit selection is itself a writable parameter; keeping a stale copy
+    would leave the poll decoding in the previous unit."""
+    svc, _, drv, _ = _cond_svc(tmp_path)
+    svc.read_process_data("aa", 1)
+    before = len(drv.reads)
+    svc.write("aa", 1, {"61:1": 5})
+    drv.reads.clear()
+    svc.read_process_data("aa", 1)
+    assert drv.reads == [61], "the condition should be read again"
+
+
+def test_an_unreadable_condition_is_not_cached(tmp_path):
+    """A transient failure must not disable the menu until restart."""
+    svc, _, drv, _ = _cond_svc(tmp_path)
+    original = drv.read_isdu
+
+    def failing(ip, port, index, subindex=0):
+        drv.reads.append(index)
+        raise DriverError("iot_timeout")
+
+    drv.read_isdu = failing
+    svc.read_process_data("aa", 1)
+    drv.read_isdu = original
+    drv.reads.clear()
+    svc.read_process_data("aa", 1)
+    assert drv.reads == [61], "it should try again rather than give up"

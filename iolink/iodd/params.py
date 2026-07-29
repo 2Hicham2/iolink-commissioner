@@ -11,6 +11,7 @@ Two rules shape everything here:
   stale neighbours back to the device.
 """
 import logging
+from datetime import datetime, timezone
 
 from iolink.iodd import codec
 from iolink.iodd.types import Menu, Param
@@ -19,6 +20,8 @@ from iolink.inventory import Inventory
 from iolink.vendors.base import DriverError
 
 logger = logging.getLogger(__name__)
+
+_PDIN = "pdin"
 
 
 class ParamError(Exception):
@@ -88,6 +91,11 @@ class ParamService:
         self._lookup = driver_lookup
         self._providers = providers
         self._units = units or UnitTable()
+        # (mac, port) -> {index: payload} for the variables that gate menu
+        # variants. Polling process data must not re-read these every second:
+        # a unit selection only changes when somebody changes it, and re-reading
+        # it per poll would triple the acyclic traffic for no new information.
+        self._conditions: dict = {}
 
     # --- resolution ---------------------------------------------------------
 
@@ -128,7 +136,80 @@ class ParamService:
                 "unit_symbol": self._units.symbol(param.unit),
                 "minimum": param.minimum, "maximum": param.maximum,
                 "values": {str(k): v for k, v in param.values.items()},
-                "kind": param.datatype.kind}
+                "kind": param.datatype.kind,
+                # Lets the UI tell a live reading apart from a setting without
+                # re-deriving it from the key format.
+                "source": param.source,
+                "display_format": param.datatype.display_format}
+
+    @staticmethod
+    def _role(desc, role: str) -> str:
+        if role in desc.menus:
+            return role
+        if "maintenance" in desc.menus:
+            return "maintenance"
+        return sorted(desc.menus)[0]
+
+    def _read_pdin(self, master, driver, port: int) -> tuple:
+        """(payload, error). An empty payload means nothing is plugged in.
+
+        A device whose process data is genuinely zero bytes long would read the
+        same way, but such a device has nothing to display either, so the two
+        cases call for the same message.
+        """
+        try:
+            raw = driver.read_process_data(master.ip, port)
+        except NotImplementedError:
+            return b"", "pdin_unsupported"
+        except DriverError as exc:
+            logger.warning("process data read failed on %s port %s: %s",
+                           master.mac, port, exc.status)
+            return b"", exc.status
+        return (raw, "") if raw else (b"", "no_device")
+
+    def _condition_payloads(self, mac: str, port: int, master, driver,
+                            menus: list) -> dict:
+        """The gating variables' payloads, read once and remembered."""
+        wanted = _condition_indices(menus)
+        if not wanted:
+            return {}
+        cached = self._conditions.get((mac, port), {})
+        if wanted <= set(cached):
+            return cached
+
+        payloads = dict(cached)
+        for index in sorted(wanted - set(cached)):
+            try:
+                payloads[index] = driver.read_isdu(master.ip, port, index, 0)
+            except DriverError as exc:
+                # Not cached: an unreadable condition keeps its menu visible,
+                # and the next poll should get another chance at it.
+                logger.warning("condition read failed on %s port %s index %s: %s",
+                               mac, port, index, exc.status)
+        self._conditions[(mac, port)] = payloads
+        return payloads
+
+    def _row(self, provider, param: Param, payloads: dict, failed: dict,
+             pdin: bytes, pdin_error: str) -> dict:
+        if param.source == _PDIN:
+            payload, error = pdin, pdin_error
+        elif param.index in failed:
+            payload, error = b"", failed[param.index]
+        else:
+            payload, error = payloads[param.index], ""
+
+        if error:
+            row = self._serialise(param, None)
+            row["error"] = error
+            return row
+        try:
+            row = self._serialise(param, provider.decode(param, payload))
+            row["error"] = ""
+        except Exception as exc:
+            logger.warning("decode failed for %s: %s", param.key, exc)
+            row = self._serialise(param, None)
+            row["error"] = "decode_failed"
+        return row
 
     # --- read ---------------------------------------------------------------
 
@@ -136,14 +217,19 @@ class ParamService:
         master, driver, provider, desc = self._context(mac, port)
 
         roles = sorted(desc.menus)
-        if role not in desc.menus:
-            role = "maintenance" if "maintenance" in desc.menus else roles[0]
+        role = self._role(desc, role)
 
         menus = desc.menus[role]
         payloads: dict[int, bytes] = {}
         failed: dict[int, str] = {}
 
-        wanted = [p.index for p in _walk(menus)]
+        params = _walk(menus)
+        pdin, pdin_error = (b"", "")
+        if any(p.source == _PDIN for p in params):
+            pdin, pdin_error = self._read_pdin(master, driver, port)
+
+        # Process data has no ISDU index; asking for one would read index -1.
+        wanted = [p.index for p in params if p.source != _PDIN]
         # Condition variables are read too, even when no menu displays them:
         # they decide which menu variants apply at all.
         wanted += sorted(_condition_indices(menus))
@@ -158,25 +244,15 @@ class ParamService:
                                mac, port, index, exc.status)
                 failed[index] = exc.status
 
+        self._conditions[(mac, port)] = {
+            i: p for i, p in payloads.items() if i in _condition_indices(menus)}
         menus = _applicable(menus, payloads)
 
         def build(menu: Menu) -> dict:
-            params = []
-            for param in menu.params:
-                if param.index in failed:
-                    row = self._serialise(param, None)
-                    row["error"] = failed[param.index]
-                else:
-                    try:
-                        value = provider.decode(param, payloads[param.index])
-                        row = self._serialise(param, value)
-                        row["error"] = ""
-                    except Exception as exc:
-                        logger.warning("decode failed for %s: %s", param.key, exc)
-                        row = self._serialise(param, None)
-                        row["error"] = "decode_failed"
-                params.append(row)
-            return {"name": menu.name, "params": params,
+            return {"name": menu.name,
+                    "params": [self._row(provider, param, payloads, failed,
+                                         pdin, pdin_error)
+                               for param in menu.params],
                     "submenus": [build(sub) for sub in menu.submenus]}
 
         return {"provider": provider.name, "role": role, "roles": roles,
@@ -185,6 +261,33 @@ class ParamService:
                 # the user to wonder why every value is unitless.
                 "units_loaded": self._units.loaded,
                 "menus": [build(menu) for menu in menus]}
+
+    def read_process_data(self, mac: str, port: int,
+                          role: str = "maintenance") -> dict:
+        """The sensor's live reading, decoded. Built to be called repeatedly.
+
+        Costs one request per call in the steady state: the menu-gating
+        variables are read once and cached, so only the process data itself is
+        fetched each time.
+        """
+        master, driver, provider, desc = self._context(mac, port)
+        if not driver.capabilities().get("can_read_pdin"):
+            raise ParamError("pdin_unsupported")
+
+        role = self._role(desc, role)
+        menus = desc.menus[role]
+        payloads = self._condition_payloads(mac, port, master, driver, menus)
+
+        pdin, error = self._read_pdin(master, driver, port)
+        if error:
+            raise ParamError(error)
+
+        values = [self._row(provider, param, {}, {}, pdin, "")
+                  for param in _walk(_applicable(menus, payloads))
+                  if param.source == _PDIN]
+        return {"role": role, "values": values,
+                "units_loaded": self._units.loaded,
+                "read_at": datetime.now(timezone.utc).isoformat()}
 
     # --- write --------------------------------------------------------------
 
@@ -201,6 +304,10 @@ class ParamService:
             param = by_key.get(key)
             if param is None:
                 raise ParamError("unknown_param", key)
+            if param.source == _PDIN:
+                # A measurement is not a setting. The IODD declares process data
+                # rw on some devices; writing it here would go nowhere useful.
+                raise ParamError("param_read_only", key)
             targets[key] = (param, value)
 
         # Validate EVERYTHING before touching the device. One bad field means
@@ -212,6 +319,11 @@ class ParamService:
                 status = ("param_read_only" if exc.reason == "read_only"
                           else "param_out_of_range")
                 raise ParamError(status, key)
+
+        # A write may change the very variable that gates which menu variant
+        # applies — the unit selection is the usual one — so the cached
+        # conditions are no longer trustworthy.
+        self._conditions.pop((mac, port), None)
 
         by_index: dict[int, list] = {}
         for key, (param, value) in targets.items():
