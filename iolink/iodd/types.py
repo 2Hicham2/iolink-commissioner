@@ -46,6 +46,10 @@ class Menu:
     name: str
     params: list = field(default_factory=list)    # list[Param]
     submenus: list = field(default_factory=list)  # list[Menu]
+    # (index, expected_raw_value) when the IODD gates this menu on another
+    # parameter. A device typically ships one menu variant per unit — bar, psi,
+    # MPa — and only the one matching the sensor's current unit setting applies.
+    condition: tuple | None = None
 
 
 @dataclass(frozen=True)

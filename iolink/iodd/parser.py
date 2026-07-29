@@ -264,8 +264,27 @@ def _param_from_ref(ref, variables: dict, texts: dict) -> Param | None:
                  values=dict(var["values"]))
 
 
+def _condition(ref, variables: dict):
+    """A MenuRef's <Condition variableId=... value=...> as (index, raw value).
+
+    Devices ship one menu variant per unit and gate them on a setting
+    variable. Ignoring these renders every parameter once per variant, which
+    is what the PN7070 does three times over.
+    """
+    cond = next((c for c in ref if _tag(c) == "Condition"), None)
+    if cond is None:
+        return None
+    var = variables.get(cond.attrib.get("variableId"))
+    if var is None:
+        return None
+    try:
+        return (var["index"], int(cond.attrib["value"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _build_menu(menu_elem, menus: dict, variables: dict, texts: dict,
-                seen: frozenset) -> Menu:
+                seen: frozenset, condition=None) -> Menu:
     name_elem = next((c for c in menu_elem if _tag(c) == "Name"), None)
     params: list = []
     submenus: list = []
@@ -280,11 +299,12 @@ def _build_menu(menu_elem, menus: dict, variables: dict, texts: dict,
             # A malformed file could reference a menu cycle; the seen set keeps
             # a bad IODD from hanging the app rather than merely failing.
             if ref_id in menus and ref_id not in seen:
-                submenus.append(_build_menu(menus[ref_id], menus, variables,
-                                            texts, seen | {ref_id}))
+                submenus.append(_build_menu(
+                    menus[ref_id], menus, variables, texts, seen | {ref_id},
+                    condition=_condition(child, variables)))
     return Menu(name=_label(texts, name_elem.attrib.get("textId")
                             if name_elem is not None else None),
-                params=params, submenus=submenus)
+                params=params, submenus=submenus, condition=condition)
 
 
 def parse_iodd(xml: bytes, translations: dict | None = None) -> DeviceDescription:

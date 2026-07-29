@@ -66,7 +66,10 @@ class FakeDiscovery:
 DEMO_SENSORS = {
     1: {"vendorid": 310, "deviceid": 1074, "productname": "TA2105",
         "serialnumber": "000224320402"},
-    2: {"vendorid": 310, "deviceid": 2048, "productname": "PN7070",
+    # deviceid 399 is the REAL ifm PN7070, so the sample IODD in
+    # docs/iodd-samples resolves for this port and the parameter form has
+    # genuine menus to render instead of an invented one.
+    2: {"vendorid": 310, "deviceid": 399, "productname": "PN7070",
         "serialnumber": "000891447120"},
 }
 

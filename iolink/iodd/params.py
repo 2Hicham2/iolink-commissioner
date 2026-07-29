@@ -37,6 +37,39 @@ def _walk(menus: list) -> list:
     return out
 
 
+def _condition_indices(menus: list) -> set:
+    out: set = set()
+    for menu in menus:
+        if menu.condition:
+            out.add(menu.condition[0])
+        out |= _condition_indices(menu.submenus)
+    return out
+
+
+def _applicable(menus: list, payloads: dict) -> list:
+    """Drop menus whose condition does not match the device's current setting.
+
+    A device ships one menu variant per unit — the PN7070 has three, for bar,
+    psi and MPa — gated on its unit-selection parameter. Showing all of them
+    renders every parameter three times, which is worse than useless: the user
+    cannot tell which one their sensor is actually in.
+
+    A condition whose variable could not be read is kept rather than dropped.
+    Hiding a parameter because of a failed read would be a silent omission.
+    """
+    kept = []
+    for menu in menus:
+        if menu.condition:
+            index, expected = menu.condition
+            raw = payloads.get(index)
+            if raw is not None and int.from_bytes(raw, "big") != expected:
+                continue
+        kept.append(Menu(name=menu.name, params=menu.params,
+                         submenus=_applicable(menu.submenus, payloads),
+                         condition=menu.condition))
+    return kept
+
+
 def _same(a, b) -> bool:
     """Did the device store what we asked for? Floats come back through a
     gradient, so an exact comparison would report a false `differs`."""
@@ -110,17 +143,22 @@ class ParamService:
         payloads: dict[int, bytes] = {}
         failed: dict[int, str] = {}
 
-        for param in _walk(menus):
-            if param.index in payloads or param.index in failed:
+        wanted = [p.index for p in _walk(menus)]
+        # Condition variables are read too, even when no menu displays them:
+        # they decide which menu variants apply at all.
+        wanted += sorted(_condition_indices(menus))
+        for index in wanted:
+            if index in payloads or index in failed:
                 continue
             try:
-                payloads[param.index] = driver.read_isdu(
-                    master.ip, port, param.index, 0)
+                payloads[index] = driver.read_isdu(master.ip, port, index, 0)
             except DriverError as exc:
                 # One unreadable index must not lose the whole form.
                 logger.warning("param read failed on %s port %s index %s: %s",
-                               mac, port, param.index, exc.status)
-                failed[param.index] = exc.status
+                               mac, port, index, exc.status)
+                failed[index] = exc.status
+
+        menus = _applicable(menus, payloads)
 
         def build(menu: Menu) -> dict:
             params = []

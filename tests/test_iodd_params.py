@@ -138,6 +138,48 @@ def test_an_unreadable_index_does_not_lose_the_whole_form(tmp_path):
     assert rows["Serial"]["error"] == "iot_503"
 
 
+def test_only_the_matching_conditional_menu_is_shown(tmp_path):
+    """A device ships one menu variant per unit, gated on its unit setting.
+    Showing all of them renders every parameter several times and leaves the
+    user unable to tell which one their sensor is actually in."""
+    unit = Param(index=551, subindex=0, name="Uni", description="", access="rw",
+                 datatype=Datatype(kind="UIntegerT", bit_length=8))
+    sp = Param(index=583, subindex=0, name="SP1", description="", access="rw",
+               datatype=Datatype(kind="UIntegerT", bit_length=16))
+    desc = DeviceDescription(vendor_id=310, device_id=399, menus={"maintenance": [
+        Menu(name="Param", params=[unit], submenus=[
+            Menu(name="bar", params=[sp], condition=(551, 0)),
+            Menu(name="psi", params=[sp], condition=(551, 1)),
+            Menu(name="MPa", params=[sp], condition=(551, 2)),
+        ])]})
+    drv = FakeDriver()
+    drv.isdu = {551: b"\x01", 583: b"\x00\x10"}
+    svc, *_ = _svc(tmp_path, provider=FakeProvider(desc), drv=drv)
+    out = svc.read("aa", 1, "maintenance")
+    names = [m["name"] for m in out["menus"][0]["submenus"]]
+    assert names == ["psi"]
+
+
+def test_an_unreadable_condition_keeps_the_menu(tmp_path):
+    """Hiding a parameter because a read failed would be a silent omission."""
+    sp = Param(index=583, subindex=0, name="SP1", description="", access="rw",
+               datatype=Datatype(kind="UIntegerT", bit_length=16))
+    desc = DeviceDescription(vendor_id=310, device_id=399, menus={"maintenance": [
+        Menu(name="Param", submenus=[Menu(name="bar", params=[sp],
+                                          condition=(551, 0))])]})
+    drv = FakeDriver()
+
+    def flaky(ip, port, index, subindex=0):
+        if index == 551:
+            raise DriverError("iot_503")
+        return b"\x00\x10"
+
+    svc, *_ = _svc(tmp_path, provider=FakeProvider(desc), drv=drv)
+    drv.read_isdu = flaky
+    out = svc.read("aa", 1, "maintenance")
+    assert [m["name"] for m in out["menus"][0]["submenus"]] == ["bar"]
+
+
 def test_an_unknown_role_falls_back_rather_than_failing(tmp_path):
     svc, *_ = _svc(tmp_path)
     assert svc.read("aa", 1, "nonsense")["role"] == "maintenance"
