@@ -6,6 +6,12 @@
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": ["demo.py"],
       "port": 8099
+    },
+    {
+      "name": "live",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["serve_local.py"],
+      "port": 8080
     }
   ]
 }

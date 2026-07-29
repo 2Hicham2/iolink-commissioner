@@ -71,17 +71,82 @@ def test_write_channel_invert_sets_correct_path():
     assert "/io/port[2]/pin4/invert/setdata" in adr
     assert data == {"newvalue": 1}
 
-def test_set_ip_writes_network_block():
-    seen = []
+def _network_handler(seen, gateway="192.168.1.1"):
+    """Mimics the real AL4042: fieldbussetup/network leaves reject an individual
+    setdata with 400, only a complete setblock is accepted."""
     def handler(req):
         body = json.loads(req.read()); adr = body["adr"]
-        seen.append(adr)
+        seen.append((adr, body.get("data")))
+        if adr.endswith("/ipdefaultgateway/getdata"):
+            return httpx.Response(200, json={"code": 200, "data": {"value": gateway}})
+        if "/fieldbussetup/network/" in adr and adr.endswith("/setdata"):
+            return httpx.Response(200, json={"code": 400, "adr": adr})
         return httpx.Response(200, json={"code": 200, "data": {}})
+    return handler
+
+
+def test_set_ip_writes_one_complete_block():
+    # The device rejects per-leaf setdata AND partial blocks (both 400), so the
+    # driver must send ipaddress+subnetmask+gateway+dhcp in a single setblock.
+    seen = []
+    d = IfmIoDriver(client=make_client(_network_handler(seen)))
+    d.set_ip("192.168.1.250", "192.168.1.60", "255.255.255.0", "192.168.1.1")
+    writes = [(a, data) for a, data in seen if a.endswith("/setdata")]
+    assert writes == [], f"must not write network leaves individually: {writes}"
+    blocks = [data for a, data in seen if a.endswith("/network/setblock")]
+    assert len(blocks) == 1
+    assert blocks[0] == {"datatoset": {
+        "ipaddress": "192.168.1.60", "subnetmask": "255.255.255.0",
+        "ipdefaultgateway": "192.168.1.1", "dhcp": 0}}
+
+
+def test_set_ip_survives_lost_response_and_does_not_retry():
+    # The device applies the new address instantly, so its reply comes from an
+    # address that no longer exists. That dropped response must count as success
+    # (IpService verifies at the new IP) and must NOT be retried — retrying only
+    # multiplies the wait on a write that already worked.
+    from iolink.vendors.base import DriverError as DE
+    calls = {"n": 0}
+
+    def handler(req):
+        body = json.loads(req.read())
+        if body["adr"].endswith("/setblock"):
+            calls["n"] += 1
+            raise httpx.ReadTimeout("device moved to the new address")
+        return httpx.Response(200, json={"code": 200, "data": {"value": "192.168.1.1"}})
+
     d = IfmIoDriver(client=make_client(handler))
+    d.set_ip("192.168.1.250", "192.168.1.60", "255.255.255.0", "192.168.1.1")
+    assert calls["n"] == 1, f"address write must not retry, sent {calls['n']}x"
+
+
+def test_set_ip_still_raises_when_device_refuses():
+    # A dropped response is tolerated; an explicit refusal is not — that means
+    # the device answered and said no, and the user must be told.
+    import pytest
+    from iolink.vendors.base import DriverError as DE
+
+    def handler(req):
+        body = json.loads(req.read())
+        if body["adr"].endswith("/setblock"):
+            return httpx.Response(200, json={"code": 400, "adr": body["adr"]})
+        return httpx.Response(200, json={"code": 200, "data": {"value": "192.168.1.1"}})
+
+    d = IfmIoDriver(client=make_client(handler))
+    with pytest.raises(DE) as e:
+        d.set_ip("192.168.1.250", "192.168.1.60", "255.255.255.0", "192.168.1.1")
+    assert e.value.status == "iot_400"
+
+
+def test_set_ip_fills_omitted_gateway_from_device():
+    # An empty gateway field must not clear the device's gateway — a partial
+    # block is refused, so the current value is read back and sent along.
+    seen = []
+    d = IfmIoDriver(client=make_client(_network_handler(seen, gateway="10.0.0.254")))
     d.set_ip("192.168.1.250", "192.168.1.60", "255.255.255.0", "")
-    assert any(a.endswith("/network/ipaddress/setdata") for a in seen)
-    assert any(a.endswith("/network/subnetmask/setdata") for a in seen)
-    assert any(a.endswith("/network/setblock") for a in seen)
+    block = [data for a, data in seen if a.endswith("/network/setblock")][0]
+    assert block["datatoset"]["ipdefaultgateway"] == "10.0.0.254"
+    assert block["datatoset"]["dhcp"] == 0
 
 
 def test_blink_calls_signal_service():

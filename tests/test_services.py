@@ -115,6 +115,65 @@ def test_set_ip_iot_master_uses_driver_not_dcp(tmp_path):
     assert inv.get("00:02:01:10:c1:aa").ip == "192.168.1.10"
 
 
+def _staged_inventory(tmp_path, name):
+    from iolink.models import Master
+    inv = Inventory(str(tmp_path / name))
+    inv.upsert(Master(mac="aa", classification="likely_master",
+                      driver="ifm_io", kind="remote_io", ip="192.168.1.25"))
+    return inv
+
+
+class StagingIo:
+    """A device whose interface only STORES the new address and applies it at
+    boot: it keeps answering on the old IP and never appears on the new one."""
+
+    def __init__(self, old_ip):
+        self.serving = old_ip       # the address it currently answers on
+        self.staged = None          # written, but not applied until it boots
+        self.rebooted = []
+
+    def set_ip(self, ip, new_ip, netmask, gateway, permanent=True):
+        self.staged = new_ip        # stored only — the device does not move
+
+    def reboot(self, ip):
+        self.rebooted.append(ip)
+        self.serving = self.staged  # the staged address takes effect at boot
+
+    def identify(self, ip):
+        if ip == self.serving:
+            return {"mac": "aa", "product_code": "AL4042"}
+        raise RuntimeError("no answer")
+
+
+def test_set_ip_reports_pending_restart_not_failure(tmp_path):
+    # The write succeeded but the device applies its network block at boot. That
+    # must NOT be reported as a failed write — the user needs to restart, not retry.
+    inv = _staged_inventory(tmp_path, "p.db")
+    drv = StagingIo(old_ip="192.168.1.25")
+    svc = IpService(driver=None, inventory=inv, edge_subnet="192.168.1.0/24",
+                    io_driver_lookup=lambda name: drv, sleep=lambda s: None)
+    try:
+        svc.set_ip("aa", "192.168.1.26", "255.255.255.0", "", True)
+        assert False, "expected IpWriteError"
+    except IpWriteError as e:
+        assert e.status == "pending_restart"
+    assert drv.rebooted == [], "must not restart a device unless asked"
+    # the inventory must still point at where the device actually IS
+    assert inv.get("aa").ip == "192.168.1.25"
+
+
+def test_set_ip_with_restart_reboots_and_verifies(tmp_path):
+    # Asked to apply now: the driver reboots the device, which then answers on
+    # the new address and the write is recorded.
+    inv = _staged_inventory(tmp_path, "r.db")
+    drv = StagingIo(old_ip="192.168.1.25")
+    svc = IpService(driver=None, inventory=inv, edge_subnet="192.168.1.0/24",
+                    io_driver_lookup=lambda name: drv, sleep=lambda s: None)
+    svc.set_ip("aa", "192.168.1.26", "255.255.255.0", "", True, True)
+    assert drv.rebooted == ["192.168.1.25"]
+    assert inv.get("aa").ip == "192.168.1.26"
+
+
 def test_blink_remote_io_uses_driver(tmp_path):
     from iolink.inventory import Inventory
     from iolink.services import IpService

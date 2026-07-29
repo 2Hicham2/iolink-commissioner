@@ -29,6 +29,29 @@ class DriverError(Exception):
         self.status = status
 
 
+def address_write(send) -> None:
+    """Run a write that changes the device's own IP address.
+
+    The device applies the new address immediately, so its reply is sent from an
+    address that no longer exists and never reaches us. A transport failure here
+    is therefore the *expected* outcome, not an error — the caller proves the
+    write by re-identifying at the new address.
+
+    A refusal from the device (an `iot_*` status) is a genuine failure and still
+    propagates: it means the device answered and said no.
+    """
+    try:
+        send()
+    except DriverError as exc:
+        if not exc.status.startswith("unreachable"):
+            raise
+
+
+# An address write must not retry: the response can never arrive, so retries only
+# multiply the wait (3 attempts x 10s ≈ 31s of dead time on a successful write).
+ADDR_WRITE = {"timeout": 3, "retries": 0}
+
+
 def iot_request(ip: str, adr: str, data=None, client=None, timeout: int = 10,
                 retries: int = 2) -> dict:
     """POST one ifm IoT-Core JSON-RPC request. Raises DriverError on an

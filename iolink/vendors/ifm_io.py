@@ -2,7 +2,7 @@ import time
 from typing import List, Optional
 
 from iolink.models import PortInfo
-from iolink.vendors.base import iot_request, DriverError
+from iolink.vendors.base import iot_request, DriverError, address_write, ADDR_WRITE
 
 _MAX_PORTS = 16
 
@@ -14,8 +14,8 @@ class IfmIoDriver:
     def __init__(self, client=None):
         self._client = client
 
-    def _req(self, ip: str, adr: str, data=None) -> dict:
-        return iot_request(ip, adr, data=data, client=self._client)
+    def _req(self, ip: str, adr: str, data=None, **kw) -> dict:
+        return iot_request(ip, adr, data=data, client=self._client, **kw)
 
     def capabilities(self) -> dict:
         return {"kind": "remote_io", "can_write_name": True,
@@ -127,13 +127,43 @@ class IfmIoDriver:
 
     def set_ip(self, ip: str, new_ip: str, netmask: str = "255.255.255.0",
                gateway: str = "", permanent: bool = True) -> None:
+        # fieldbussetup/network is a BLOCK parameter. Writing its leaves one at a
+        # time is rejected (IoT-Core 400), and so is a partial block — the device
+        # requires all four fields in a single setblock. Any field the caller
+        # omits is filled from the device's current value so the write can't
+        # silently clear it. dhcp is forced to 0 (static): we are assigning a
+        # fixed address, and leaving it on DHCP would undo that at next boot.
         base = "/fieldbussetup/network"
-        self._req(ip, f"{base}/ipaddress/setdata", data={"newvalue": new_ip})
-        self._req(ip, f"{base}/subnetmask/setdata", data={"newvalue": netmask})
-        if gateway:
-            self._req(ip, f"{base}/ipdefaultgateway/setdata",
-                      data={"newvalue": gateway})
-        self._req(ip, f"{base}/setblock")
+        block = {"datatoset": {
+            "ipaddress": new_ip,
+            "subnetmask": netmask,
+            "ipdefaultgateway": gateway or self._current(ip, "ipdefaultgateway"),
+            "dhcp": 0,
+        }}
+        address_write(lambda: self._req(ip, f"{base}/setblock", data=block, **ADDR_WRITE))
+
+    def _current(self, ip: str, leaf: str) -> str:
+        """Current value of a fieldbus network leaf, for filling a block write."""
+        try:
+            return self._req(ip, f"/fieldbussetup/network/{leaf}/getdata")["data"]["value"] or "0.0.0.0"
+        except DriverError:
+            return "0.0.0.0"
+
+    def is_reachable(self, ip: str) -> bool:
+        """Cheap liveness check for polling after an address change. Deliberately
+        short and non-retrying: the caller polls, so a slow failure here would
+        multiply into minutes."""
+        try:
+            self._req(ip, "/deviceinfo/productcode/getdata", timeout=2, retries=0)
+            return True
+        except DriverError:
+            return False
+
+    def reboot(self, ip: str) -> None:
+        """Restart the device. The fieldbus network block is only *stored* by a
+        setblock and applied at boot, so the restart is what actually moves the
+        device. The reply is lost by definition — the device is going down."""
+        address_write(lambda: self._req(ip, "/firmware/reboot", **ADDR_WRITE))
 
     def blink(self, ip: str, pulses: int = 6, interval: float = 0.5) -> None:
         # ifm IoT-Core "signal" service flashes the module status LED. One call

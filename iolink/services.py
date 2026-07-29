@@ -50,19 +50,54 @@ class DiscoveryService:
 
 class IpService:
     def __init__(self, driver: DiscoveryDriver, inventory: Inventory, edge_subnet: str,
-                 io_driver_lookup=None, blink_seconds: float = 60.0, blink_runner=None):
+                 io_driver_lookup=None, blink_seconds: float = 60.0, blink_runner=None,
+                 sleep=time.sleep):
         self._driver = driver
         self._inv = inventory
         self._subnet = edge_subnet
         self._io_lookup = io_driver_lookup
         self._blink_seconds = blink_seconds
+        # Injectable so the post-write settle poll costs nothing in tests.
+        self._sleep = sleep
         # How the repeated-flash loop is executed. Defaults to a daemon thread
         # so the HTTP request returns immediately; injectable (run inline) for tests.
         self._blink_runner = blink_runner or (
             lambda fn: threading.Thread(target=fn, name="blink", daemon=True).start())
 
+    def _reachable(self, drv, ip: str, tries: int = 3, delay: float = 2.0) -> bool:
+        """Is the device answering at `ip`? Polled, because a device that just
+        restarted needs a few seconds of network stack before it replies.
+
+        Prefers the driver's cheap `is_reachable` probe. `identify` is the
+        fallback for drivers that predate it, but it carries the full retry
+        budget, so it is only ever called once.
+        """
+        probe = getattr(drv, "is_reachable", None)
+        for attempt in range(tries):
+            try:
+                if probe is not None:
+                    if probe(ip):
+                        return True
+                else:
+                    drv.identify(ip)
+                    return True
+            except Exception:
+                pass
+            if probe is None:
+                return False      # identify already spent its own retries
+            if attempt < tries - 1:
+                self._sleep(delay)
+        return False
+
+    def reboot(self, mac: str) -> None:
+        """Restart a device so a stored network block takes effect."""
+        m = self._inv.get(mac)
+        if m is None or self._io_lookup is None:
+            raise IpWriteError("not_found")
+        self._io_lookup(m.driver).reboot(m.ip)
+
     def set_ip(self, mac: str, ip: str, netmask: str, gateway: str,
-               permanent: bool = True) -> None:
+               permanent: bool = True, restart: bool = False) -> None:
         check = validate_ip(ip, self._subnet, self._inv.used_ips(exclude_mac=mac))
         if not check.ok:
             raise IpWriteError(check.status)
@@ -76,10 +111,25 @@ class IpService:
                         or m.interface_role in ("iot", "single")))
         if use_iot:
             drv = self._io_lookup(m.driver)
-            drv.set_ip(m.ip, ip, netmask, gateway, permanent)
-            try:
-                drv.identify(ip)  # verify reachable at new IP
-            except Exception:
+            old_ip = m.ip
+            drv.set_ip(old_ip, ip, netmask, gateway, permanent)
+            if restart:
+                # The caller asked us to apply the address now. Rebooting is the
+                # only way to move a device whose interface merely stores it.
+                try:
+                    drv.reboot(old_ip)
+                except Exception:
+                    pass          # already unreachable == already going down
+            # A device that was told to restart needs a long settle window; one
+            # that was not either applies the address at once or never will.
+            if not self._reachable(drv, ip, tries=12 if restart else 3):
+                # The new address never appeared. If the device is still serving
+                # the OLD one, the write was accepted but only staged — this
+                # interface applies its network block at boot. That is a
+                # different outcome from a failed write and must not be reported
+                # as one: the user needs to restart, not retry.
+                if self._reachable(drv, old_ip, tries=1):
+                    raise IpWriteError("pending_restart")
                 raise IpWriteError("verify_failed")
         else:
             self._driver.set_ip(mac, ip, netmask, gateway, permanent)
