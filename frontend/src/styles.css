@@ -383,8 +383,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   margin-top: 6px; padding-top: 14px; border-top: 0.5px solid var(--line);
   font-size: 13px;
 }
-.isdu-panel summary { cursor: pointer; font-weight: 500; color: var(--muted); }
-.isdu-panel[open] summary { margin-bottom: 10px; }
+.iodd-details summary { cursor: pointer; font-weight: 500; color: var(--muted); }
+.iodd-details[open] summary { margin-bottom: 10px; }
 .isdu-warning { font-size: 11px; color: var(--warn); margin: 0 0 12px; line-height: 1.5; }
 .isdu-panel label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
 .isdu-panel input { width: 100%; margin-top: 4px; }

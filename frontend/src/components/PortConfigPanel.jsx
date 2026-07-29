@@ -191,14 +191,21 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
           <ProcessDataStrip mac={mac} port={port.port} onStatus={setPdStatus} />
 
           {pdStatus === "no_iodd" && (
-            <>
-              <p className="field-note">
-                Aucun IODD pour ce capteur. Sans lui, ses valeurs ne peuvent pas
-                être interprétées.
-              </p>
-              <IoddManager onChanged={() => setPdStatus("")} />
-            </>
+            <p className="field-note">
+              Aucun IODD pour ce capteur. Sans lui, ses valeurs ne peuvent pas
+              être interprétées.
+            </p>
           )}
+
+          {/* Always reachable, not only when a port happens to be missing one:
+              IODDs are a master-wide library, and hiding the upload behind an
+              error meant they could never be added ahead of the sensor, nor
+              replaced once installed. Open by default only when one is missing,
+              since that is the moment it needs acting on. */}
+          <details className="iodd-details" open={pdStatus === "no_iodd"}>
+            <summary>Fichiers IODD</summary>
+            <IoddManager onChanged={() => setPdStatus("")} />
+          </details>
 
           {pdStatus === "no_identity" && (
             <p className="field-note">Identité du capteur inconnue. Rafraîchissez l'identité ci-dessus.</p>
