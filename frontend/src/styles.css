@@ -22,11 +22,18 @@ body {
   margin: 0;
 }
 
-.wrap { max-width: 980px; margin: 0 auto; padding: 24px 20px 48px; }
+/* 1040 rather than 980: the inventory row carries five columns plus three
+   actions, and at 980 the table could never fit its own content box. */
+.wrap { max-width: 1040px; margin: 0 auto; padding: 24px 20px 48px; }
 
 .muted { color: var(--muted); }
 .hint { color: var(--hint); }
-.mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+/* Identifiers (MAC, IP, port designations) are read character-by-character and
+   compared between rows — monospace with tabular figures keeps them aligned. */
+.mono {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
 
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
@@ -42,7 +49,7 @@ select {
 }
 
 button {
-  font: inherit; cursor: pointer; border-radius: 8px; padding: 8px 14px;
+  font: inherit; cursor: pointer; border-radius: 10px; padding: 8px 14px;
   border: 0.5px solid var(--line-strong); background: var(--card); color: var(--text);
   display: inline-flex; align-items: center; gap: 6px;
 }
@@ -53,10 +60,18 @@ button:hover:not(:disabled) { background: #F6F8FA; filter: brightness(0.98); }
 .btn-ghost:hover { background: #EEF2F6; color: var(--text); }
 button:disabled { opacity: .55; cursor: default; }
 
-.metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }
+/* Auto-fit so the row absorbs a new tile (masters / modules / online / conflicts)
+   without a hardcoded column count going stale. */
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 22px; }
 .metric { background: var(--card); border-radius: 10px; padding: 14px 16px; }
-.metric .label { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
-.metric .value { font-size: 24px; font-weight: 500; margin-top: 2px; }
+.metric .label {
+  font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
+  color: var(--hint); display: inline-flex; align-items: center; gap: 6px;
+}
+.metric .value {
+  font-size: 26px; font-weight: 600; margin-top: 4px;
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.1;
+}
 .metric .value.danger { color: var(--danger); }
 .metric .value.warn { color: var(--warn); }
 
@@ -133,26 +148,45 @@ button:disabled { opacity: .55; cursor: default; }
 .btn-go:hover:not(:disabled) { background: #EEF0FE; }
 .btn-go:disabled { color: var(--muted); }
 
-.card { background: var(--card); border-radius: 12px; padding: 6px 16px 12px; }
+/* The table's intrinsic width is driven by the actions column, so it can exceed
+   the card on mid-size viewports. Scroll it inside the card at every width —
+   otherwise the row bleeds out over the page background. */
+.card { background: var(--card); border-radius: 12px; padding: 6px 16px 12px; overflow-x: auto; }
 
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th { text-align: left; color: var(--muted); font-weight: 400; padding: 10px 8px 8px; }
-td { padding: 11px 8px; border-bottom: 0.5px solid var(--line); vertical-align: middle; }
+th {
+  text-align: left; color: var(--hint); font-weight: 600; font-size: 11px;
+  letter-spacing: .07em; text-transform: uppercase; padding: 12px 8px 8px;
+}
+td { padding: 12px 8px; border-bottom: 0.5px solid var(--line); vertical-align: middle; }
 tr:last-child td { border-bottom: none; }
 .group-row td { color: var(--accent); font-weight: 500; padding-top: 16px; border-bottom: 0.5px solid #E6ECF2; }
 .row-conflict { background: var(--danger-bg); }
 
-.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
-.dot.ok { background: var(--ok); }
-.dot.warn { background: var(--warn); }
-.dot.danger { background: var(--danger); }
-.dot.off { background: var(--hint); }
+/* Status lamp. An engineer reads a master's state off the LEDs on its housing;
+   the inventory should answer the same question the same way. A lit lamp carries
+   a halo, an unlit one sits flat and inert — legible before any text is read. */
+.dot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  background: #C6CFD8; box-shadow: 0 0 0 3px rgba(154, 164, 178, .14);
+}
+.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px rgba(46, 158, 107, .18), 0 0 7px rgba(46, 158, 107, .55); }
+.dot.warn { background: var(--warn); box-shadow: 0 0 0 3px rgba(186, 117, 23, .18), 0 0 7px rgba(186, 117, 23, .5); }
+.dot.danger { background: var(--danger); box-shadow: 0 0 0 3px rgba(216, 69, 69, .2), 0 0 7px rgba(216, 69, 69, .5); }
+.dot.off { background: #C6CFD8; box-shadow: 0 0 0 3px rgba(154, 164, 178, .14); }
 
 .master-name { font-size: 14px; }
 .master-mac { font-size: 11px; color: var(--hint); }
 .ip-conflict { color: var(--danger); }
 .actions { text-align: right; white-space: nowrap; }
 .actions button { margin-left: 6px; }
+/* Below ~1080px the three labelled actions no longer fit beside the rest of the
+   row, so the two secondary ones drop to icons and the primary action keeps its
+   text. Both retain aria-label + title. */
+@media (max-width: 1080px) {
+  .actions .btn-label { display: none; }
+  .actions .btn-ghost { padding: 8px; }
+}
 
 .empty { text-align: center; color: var(--muted); padding: 48px 16px; }
 .empty .big { font-size: 40px; color: var(--accent); }
@@ -192,6 +226,12 @@ tr:last-child td { border-bottom: none; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin-bottom: 14px; cursor: pointer; }
 .note { font-size: 11px; color: var(--muted); line-height: 1.5; background: var(--page); border-radius: 8px; padding: 10px 12px; margin-bottom: 18px; }
 .conflict-banner { background: var(--danger-bg); color: #A33; border-radius: 8px; padding: 9px 12px; font-size: 12px; margin-bottom: 16px; }
+/* Shown while an address write is in flight: the device is briefly unreachable
+   by design, so the wait needs to read as expected rather than as a freeze. */
+.busy-hint {
+  display: flex; align-items: center; gap: 4px;
+  font-size: 12px; color: var(--muted); margin: -6px 0 16px;
+}
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; }
 
 .toast {
@@ -233,6 +273,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* polish: toast transition */
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .toast-in { animation: toastIn .18s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spin, .spinner { animation: none; }
+  .toast-in { animation: none; }
+  *, *::before, *::after { transition-duration: .01ms !important; }
+}
 
 @media (max-width: 760px) {
   .metrics { grid-template-columns: repeat(2, 1fr); }
@@ -291,15 +337,55 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(55, 67, 246, 0.15);
 }
 
-/* interface-role badge */
-.iface-badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: middle;
+/* Two badges sit side by side on a row and answer different questions, so they
+   must not look alike. Kind says WHAT the device is — a filled pill, read first.
+   Interface says WHICH interface we reached it on — a technical annotation,
+   set in the same monospace as the addresses it describes. */
+.kind-badge {
+  display: inline-block; margin-left: 8px; padding: 2px 8px;
+  border-radius: 999px; font-size: 11px; font-weight: 600;
+  vertical-align: middle; white-space: nowrap;
 }
-.iface-iot { background: #3743F6; color: #fff; }
-.iface-fieldbus { background: #E2E8F0; color: #475569; }
+.kind-iolink_master { background: #E7E9FE; color: var(--accent); }
+.kind-remote_io { background: #EAEEF3; color: #5A6675; }
+
+.iface-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 5px;
+  border: 1px solid var(--line-strong); border-radius: 4px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 10px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--hint); vertical-align: middle; white-space: nowrap;
+}
+.iface-iot { border-color: #C5CAFB; color: var(--accent); }
+.iface-fieldbus { border-color: var(--line-strong); color: var(--muted); }
+
+/* sensor identity: cached, swap-aware "what's plugged into this port" block */
+.sensor-identity { display: flex; flex-direction: column; gap: 2px; margin-bottom: 16px; }
+.sensor-name { font-weight: 600; }
+.sensor-serial { font-size: 12px; opacity: .7; }
+.swap-badge {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 4px; padding: 4px 8px; border-radius: 6px;
+  background: #FFF4E5; color: #8A5300; font-size: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  .swap-badge { background: #3A2A10; color: #FFCE7A; }
+}
+.btn-mini {
+  border: none; background: transparent; color: var(--accent);
+  padding: 2px 6px; font-size: 12px; font-weight: 500; border-radius: 6px;
+}
+.btn-mini:hover { background: #EEF0FE; }
+
+/* expert ISDU access: a rarely-used, higher-risk panel — kept visually quiet
+   and collapsible rather than competing with the everyday name/unit fields */
+.isdu-panel {
+  margin-top: 6px; padding-top: 14px; border-top: 0.5px solid var(--line);
+  font-size: 13px;
+}
+.isdu-panel summary { cursor: pointer; font-weight: 500; color: var(--muted); }
+.isdu-panel[open] summary { margin-bottom: 10px; }
+.isdu-warning { font-size: 11px; color: var(--warn); margin: 0 0 12px; line-height: 1.5; }
+.isdu-panel label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+.isdu-panel input { width: 100%; margin-top: 4px; }
+.isdu-result { font-size: 12px; margin-top: 10px; line-height: 1.6; }

@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
-import { CircleCheck, Circle, MousePointerClick, Save } from "lucide-react";
+import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw } from "lucide-react";
 import { UNITS, PIN4_MODES, PIN2_MODES } from "../constants.js";
+import { api } from "../api.js";
+import SensorIdentity from "./SensorIdentity.jsx";
+import IsduPanel from "./IsduPanel.jsx";
 
 const IOLINK = "IO-Link";
 const CQ_VALUES = PIN4_MODES.map((m) => m.value);
@@ -14,18 +17,39 @@ function initialIq(port) {
   return IQ_VALUES.includes(port?.pin2) ? port.pin2 : "DI";
 }
 
-export default function PortConfigPanel({ port, caps, onSave }) {
+export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [cq, setCq] = useState(initialCq(port));
   const [iq, setIq] = useState(initialIq(port));
   const [name, setName] = useState(port?.name || "");
   const [unit, setUnit] = useState(port?.unit || UNITS[0]);
   const [busy, setBusy] = useState(false);
+  const [identityRow, setIdentityRow] = useState(null);
+  const [identityBusy, setIdentityBusy] = useState(false);
+  const [identityError, setIdentityError] = useState("");
   useEffect(() => {
     setCq(initialCq(port));
     setIq(initialIq(port));
     setName(port?.name || "");
     setUnit(port?.unit || UNITS[0]);
+    setIdentityError("");
+    setIdentityRow(null);
   }, [port]);
+
+  const isIoLink = cq === IOLINK;
+
+  // Cached identity is read on mount and whenever a different IO-Link port is
+  // selected. Never on every render — that would defeat the whole point of a
+  // cache and hammer the master for a value that only changes on refresh/confirm.
+  useEffect(() => {
+    let cancelled = false;
+    if (!port || !isIoLink || !mac) return;
+    (async () => {
+      const r = await api.identity(mac);
+      if (cancelled) return;
+      if (r.ok) setIdentityRow(r.body.find((row) => row.port === port.port) || null);
+    })();
+    return () => { cancelled = true; };
+  }, [mac, port?.port, isIoLink]);
 
   if (!port) return (
     <div className="port-empty">
@@ -34,7 +58,6 @@ export default function PortConfigPanel({ port, caps, onSave }) {
     </div>
   );
 
-  const isIoLink = cq === IOLINK;
   const locked = !caps.can_write_mode;
   const iqLocked = locked || isIoLink;
 
@@ -45,6 +68,24 @@ export default function PortConfigPanel({ port, caps, onSave }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function refreshIdentity() {
+    setIdentityBusy(true);
+    setIdentityError("");
+    try {
+      const r = await api.refreshIdentity(mac);
+      if (r.ok) setIdentityRow(r.body.find((row) => row.port === port.port) || null);
+      else setIdentityError(r.body?.detail || "erreur");
+    } finally {
+      setIdentityBusy(false);
+    }
+  }
+
+  async function confirmIdentity(portNum) {
+    const r = await api.confirmIdentity(mac, portNum);
+    if (r.ok) setIdentityRow(r.body);
+    else setIdentityError(r.body?.detail || "erreur");
   }
 
   return (
@@ -113,6 +154,27 @@ export default function PortConfigPanel({ port, caps, onSave }) {
       <button className="btn-primary port-save" onClick={save} disabled={busy}>
         <Save size={16} /> {busy ? "Écriture…" : "Enregistrer"}
       </button>
+
+      {isIoLink && (
+        <div className="field">
+          <span>Capteur</span>
+          <SensorIdentity row={identityRow} onConfirm={confirmIdentity} />
+          {caps.can_read_isdu && (
+            <button type="button" className="btn-ghost" onClick={refreshIdentity} disabled={identityBusy}>
+              <RefreshCw size={14} /> {identityBusy ? "Lecture…" : "Rafraîchir l'identité"}
+            </button>
+          )}
+          {identityBusy && (
+            <div className="busy-hint">
+              <span className="spinner" aria-hidden="true"></span>
+              Lecture de l'identité du capteur…
+            </div>
+          )}
+          {identityError && <p className="field-status danger">{identityError}</p>}
+        </div>
+      )}
+
+      {isIoLink && <IsduPanel mac={mac} port={port.port} caps={caps} />}
     </div>
   );
 }

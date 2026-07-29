@@ -116,7 +116,7 @@ export default function ConnectorView({ master, onBack, flash, onRename }) {
         <div className="port-config-col">
           {isRemoteIo
             ? <DiChannelPanel port={selPort} onSave={save} />
-            : <PortConfigPanel port={selPort} caps={data.capabilities} onSave={save} />}
+            : <PortConfigPanel port={selPort} caps={data.capabilities} mac={master.mac} onSave={save} />}
         </div>
       </div>
     </section>

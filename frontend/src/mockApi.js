@@ -128,6 +128,14 @@ export const mockApi = {
     return ok({ ok: true });
   },
 
+  // The demo drivers have no acyclic channel — the identity column and expert
+  // ISDU panel simply stay hidden, same as a real remote-IO module would.
+  identity: async () => ok([]),
+  refreshIdentity: async () => err(501, "isdu_unsupported"),
+  confirmIdentity: async () => err(404, "not_found"),
+  readIsdu: async () => err(501, "isdu_unsupported"),
+  writeIsdu: async () => err(501, "isdu_unsupported"),
+
   addMasterByIp: async (ip) => {
     if (masters.some((m) => m.ip === ip)) return err(422, "duplicate");
     const m = {

@@ -8,6 +8,7 @@ async function j(path, opts) {
 }
 
 const post = (p, b) => j(p, b ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) } : { method: "POST" });
+const put = (p, b) => j(p, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 
 const realApi = {
   config: () => j("/api/config"),
@@ -16,11 +17,17 @@ const realApi = {
   refreshMasters: () => post("/api/masters/refresh"),
   setIp: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/ip`, body),
   blink: (mac) => post(`/api/masters/${encodeURIComponent(mac)}/blink`),
+  reboot: (mac) => post(`/api/masters/${encodeURIComponent(mac)}/reboot`),
   ports: (mac) => j(`/api/masters/${encodeURIComponent(mac)}/ports`),
   setPort: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}`, body),
   setName: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/name`, body),
   setPortCount: (mac, body) => post(`/api/masters/${encodeURIComponent(mac)}/port-count`, body),
   addMasterByIp: (ip) => post("/api/masters/add", { ip }),
+  identity: (mac) => j(`/api/masters/${encodeURIComponent(mac)}/identity`),
+  refreshIdentity: (mac) => post(`/api/masters/${encodeURIComponent(mac)}/identity/refresh`),
+  confirmIdentity: (mac, port) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/identity/confirm`),
+  readIsdu: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/isdu`, body),
+  writeIsdu: (mac, port, body) => put(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/isdu`, body),
 };
 
 // Built with VITE_MOCK=1 (the GitHub Pages demo) -> use the in-memory mock backend.
