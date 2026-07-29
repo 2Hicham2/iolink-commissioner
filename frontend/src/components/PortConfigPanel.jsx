@@ -237,8 +237,14 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
             </div>
           )}
 
+          {/* units_loaded false no longer means "no unit at all": bar, MPa and
+              psi are derived from the IODD's own gradients. Saying nothing is
+              installed while the form displays "bar" contradicts itself. */}
           {paramsData && paramsData.units_loaded === false && (
-            <p className="field-note">Aucune table d'unités installée pour cet IODD.</p>
+            <p className="field-note">
+              Table d'unités incomplète : seules bar, MPa et psi sont reconnues.
+              Les autres valeurs s'affichent sans unité.
+            </p>
           )}
 
           {paramsData && (
