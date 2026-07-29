@@ -6,6 +6,7 @@ import SensorIdentity from "./SensorIdentity.jsx";
 import IsduPanel from "./IsduPanel.jsx";
 import ParamForm from "./ParamForm.jsx";
 import IoddManager from "./IoddManager.jsx";
+import ProcessDataStrip from "./ProcessDataStrip.jsx";
 
 const IOLINK = "IO-Link";
 const CQ_VALUES = PIN4_MODES.map((m) => m.value);
@@ -210,6 +211,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
           {identityError && <p className="field-status danger">{identityError}</p>}
         </div>
       )}
+
+      {isIoLink && <ProcessDataStrip mac={mac} port={port.port} />}
 
       {isIoLink && (
         <div className="field">

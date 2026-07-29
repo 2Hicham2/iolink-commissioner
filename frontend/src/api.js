@@ -32,6 +32,8 @@ const realApi = {
   params: (mac, port, role) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/params${role ? `?role=${encodeURIComponent(role)}` : ""}`),
   writeParams: (mac, port, changes) => put(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/params`, { changes }),
 
+  processData: (mac, port, role) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/process-data${role ? `?role=${encodeURIComponent(role)}` : ""}`),
+
   ioddList: () => j("/api/iodd"),
   ioddUpload: (file) => j("/api/iodd", { method: "POST", body: file }),
   ioddDelete: (vendorId, deviceId) => j(`/api/iodd/${vendorId}/${deviceId}`, { method: "DELETE" }),

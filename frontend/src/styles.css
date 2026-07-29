@@ -408,6 +408,26 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .role-switch { margin-bottom: 12px; }
 .role-switch button { flex: 1; justify-content: center; }
 
+/* Live readout, not a settings control: the numeric value is the headline
+   (large, accent-tinted); a boolean state is secondary context, so it stays
+   a small pill rather than competing for attention. */
+.process-data-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 18px;
+  background: var(--card); border: 0.5px solid var(--line-strong); border-radius: 10px;
+  padding: 10px 14px; margin: 6px 0 14px;
+}
+.process-data-strip-stopped { background: var(--danger-bg); border-color: var(--danger); }
+.pd-row { display: flex; flex-direction: column; gap: 2px; }
+.pd-row-name { font-size: 11px; color: var(--muted); }
+.pd-row-numeric .pd-value {
+  font-size: 22px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums;
+}
+.pd-pill {
+  align-self: flex-start; font-size: 12px; padding: 2px 8px; border-radius: 999px;
+  background: var(--line); color: var(--muted);
+}
+.pd-pill-on { background: #E7F5EE; color: var(--ok); }
+
 .iodd-manager { margin-top: 8px; }
 .iodd-manager-head {
   display: flex; align-items: center; justify-content: space-between;

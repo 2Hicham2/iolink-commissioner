@@ -21,6 +21,42 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-29 (latest) — S3b: the app now decodes what the sensor MEASURES, not just its settings
+
+**Scope correction, prompted by Hicham.** S3 built parameter editing (a sensor's *settings*). What he actually wanted from IODD support was value translation — "the app reads the IODD file and translates the values coming from that sensor." Those are the two different halves of an IODD, and only the settings half existed. This session built the other half.
+
+**The bug, in one line:** `V_ProcessDataInput` is only DECLARED in a device file (`<StdVariableRef>`); its definition lives in `IODD-StandardDefinitions1.1.xml`, which ships in NO device package. `_collect_variables()` only walks `<Variable>` elements carrying an `index`, so every menu reference to process data resolved to `None` and the sensor's reading was **silently dropped** from the tree.
+
+**Fix:** the parser synthesises the pseudo-variable from `<ProcessDataIn>` instead. The device file describes its own process data completely, so the external StandardDefinitions file is not needed for this (it is still needed for unit SYMBOLS).
+
+**Verified against the real PN7070 fixture, not the spec:**
+- Process data is a **RecordT**, not a number: a 14-bit signed measurement at `bitOffset=2` plus two boolean switch bits (OUT2 at bit 1, OUT1 at bit 0) inside one 16-bit word. Decoding that word as a plain int16 gives a value **4x too large**.
+- There is **no `ProcessDataRefCollection`** in this file. Menus reference process data through ordinary `RecordItemRef` elements carrying `gradient`/`offset`/`unitCode`/`displayFormat` — identical to parameters, and gated by the same `<Condition>`. So `_scaled()`, `_condition()` and the whole codec were reused unchanged.
+- The gradients cross-check the unit codes without any unit table: **1137 = bar (gradient 1), 1132 = MPa (0.1), 1141 = psi (14.504)** — 14.504 is exactly bar->psi and 0.1 exactly bar->MPa. Index **551** is the PN7070's unit selector: **0 = MPa, 1 = bar, 2 = psi.**
+
+**Second bug found and fixed (this one mattered):** `int.from_bytes(b"", "big")` is `0`, and `0` is a legal unit setting. An unreadable/empty condition payload was therefore treated as the VALUE zero, silently selecting whichever menu variant was gated on 0 and presenting it as fact — the demo displayed **MPa for a sensor set to bar**. An empty payload now counts as unread (every variant stays visible) rather than inventing a wrong one. A condition genuinely set to 0 still filters, and there is a test for each case.
+
+**Design decisions:**
+- `Param.source` (`"isdu"` | `"pdin"`) drives where the bytes come from. Process-data keys are `pd:<subindex>`, never `index:subindex` — process data has no ISDU index, and the 0 it would default to is a legal index on real devices. `writable` is forced `False` for `pdin` even when the IODD declares it rw.
+- `index = -1` for process data, deliberately: an accidental ISDU read must fail loudly rather than quietly hit index 0.
+- **Polling costs one request.** The menu-gating variables are read once and cached per `(mac, port)`; only the value itself is re-read each tick. A write clears that cache, because the unit selection is itself a writable parameter. An unreadable condition is NOT cached, so a transient failure does not disable a menu until restart.
+- Process data failing never hides the settings form — they read over different channels.
+- UI pauses polling while the tab is hidden and stops after 3 consecutive real failures rather than retrying a dead master forever. Added an in-flight guard: a master slower than the poll interval would otherwise accumulate overlapping requests whose reply order is not guaranteed.
+
+**New:** `iolink/iodd/parser.py` (`_process_data_variable`, `_record_items`), `ParamService.read_process_data()`, `driver.read_process_data()` + capability `can_read_pdin` + `DeviceProfile.pdin_path` (ifm path `iolinkmaster/port[N]/iolinkdevice/pdin/getdata`), `GET /api/masters/{mac}/ports/{port}/process-data` (`no_device` -> 404, `pdin_unsupported` -> 501, matching `isdu_unsupported`), `frontend/src/components/ProcessDataStrip.jsx`.
+
+**Verified live in the demo** (port X02, real PN7070 IODD): value sweeps 222 -> 303 -> 338 -> 369 and **OUT1 flips to "actif" exactly as it crosses 300**, the demo's threshold. Labels are the IODD's own French (`Etat de commutation [OUT2]`, `inactif`/`actif`), never hardcoded. X01 (no IODD) renders nothing and logs no error.
+
+**Tests: 359 backend passed / 2 skipped, 51 frontend passed.**
+
+**Still pending:**
+- `IODD-StandardDefinitions1.1.xml` is still missing, so `unit_symbol` is `""` and the strip shows `369` rather than `369 bar`. The never-guess rule in `units.py` stands. IODDfinder's download routes are all 401-gated.
+- No real IO-Link sensor yet -> S1/S2/S3/S3b are all unverified against hardware.
+- `ProcessDataOut` (writing process data) deliberately out of scope.
+- Spec/plan: `docs/superpowers/specs/2026-07-29-iodd-process-data-design.md`, `docs/superpowers/plans/2026-07-29-iodd-process-data.md`.
+- **Branch `feat/remote-io-ifm-support` still needs `git push` — Hicham must run it.**
+
+
 ### 2026-07-29 (later) — AL1590 live probe: it has its own IODD stack; S3 becomes hybrid
 
 **Both devices are ONLINE:** AL1590 `192.168.1.12`, AL4042 `192.168.1.102`. **ICMP ping fails on both — do not use ping to decide whether they are up.** Use DCP scan or an IoT-Core request. `POST /api/scan` on the running app found them immediately.

@@ -23,6 +23,7 @@ const masters = [
 const DEVICE_BY_PORT = { 1: "TA2105 température", 2: "PN7070 pression" };
 const portsState = {};  // mac -> { portNum: {name, unit, mode, name_written} }
 const iodds = [];       // in-memory store for the demo IODD manager
+let processDataTick = 0; // makes the process-data poll visibly change each call
 
 const ok = (body) => ({ ok: true, status: 200, body });
 const err = (status, detail) => ({ ok: false, status, body: { detail } });
@@ -168,6 +169,25 @@ export const mockApi = {
     return ok(Object.keys(changes).map((key) => ({
       key, name: key, verdict: "written", value: changes[key], detail: "",
     })));
+  },
+
+  // A flat value would make the 1s poll invisible in the demo — nudge the
+  // pressure reading and flip the switching state on every call.
+  processData: async () => {
+    if (iodds.length === 0) return err(409, "no_iodd");
+    processDataTick += 1;
+    const pressure = 39.1 + (processDataTick % 5) * 0.1;
+    return ok({
+      role: "maintenance", units_loaded: true, read_at: new Date().toISOString(),
+      values: [
+        { key: "pd:1", name: "Pression", value: Number(pressure.toFixed(2)), unit: "1137",
+          unit_symbol: "bar", kind: "IntegerT", source: "pdin", display_format: "Dec.2",
+          values: {}, error: "" },
+        { key: "pd:2", name: "Etat de commutation [OUT2]", value: processDataTick % 2 === 0,
+          kind: "BooleanT", values: { false: "inactif", true: "actif" },
+          display_format: "", error: "" },
+      ],
+    });
   },
 
   ioddList: async () => ok(iodds),
