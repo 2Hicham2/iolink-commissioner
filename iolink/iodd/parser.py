@@ -155,6 +155,85 @@ def _constraints(elem, texts: dict) -> tuple:
     return minimum, maximum, values
 
 
+def _record_items(elem, texts: dict) -> dict:
+    """subindex -> item description, for every RecordItem under `elem`.
+
+    Shared by ordinary variables and by process data: a RecordT is a RecordT
+    whichever collection it was declared in.
+    """
+    items: dict = {}
+    for rec in elem.iter():
+        if _tag(rec) != "RecordItem":
+            continue
+        try:
+            subindex = int(rec.attrib.get("subindex"))
+            offset = int(rec.attrib.get("bitOffset", 0))
+        except (TypeError, ValueError):
+            continue
+        simple = next((c for c in rec if _tag(c) == "SimpleDatatype"), None)
+        item_dt = _simple_datatype(simple) if simple is not None else None
+        if item_dt is None:
+            continue
+        rec_name = next((c for c in rec if _tag(c) == "Name"), None)
+        r_min, r_max, r_values = _constraints(rec, texts)
+        items[subindex] = {
+            "datatype": Datatype(kind=item_dt.kind,
+                                 bit_length=item_dt.bit_length,
+                                 bit_offset=offset),
+            "name": _label(texts, rec_name.attrib.get("textId")
+                           if rec_name is not None else None),
+            "minimum": r_min, "maximum": r_max, "values": r_values,
+        }
+    return items
+
+
+def _process_data_variable(root, datatypes: dict, texts: dict):
+    """The pseudo-variable the menus reference as `V_ProcessDataInput`.
+
+    Menus address process data through ordinary VariableRef/RecordItemRef
+    elements pointing at `V_ProcessDataInput`, but that id is only DECLARED in
+    the device file (`<StdVariableRef>`); its definition lives in
+    IODD-StandardDefinitions, which ships in no device package. Without this
+    the references resolve to nothing and every process value is silently
+    dropped from the tree.
+
+    We do not need that external file: `<ProcessDataIn>` already describes the
+    layout completely. `index` is -1 because process data has no ISDU index —
+    a real index must never be inferred from it.
+    """
+    pdin = _find(root, "ProcessDataIn")
+    if pdin is None:
+        return None
+
+    dt = None
+    for child in pdin:
+        if _tag(child) == "Datatype":
+            dt = _simple_datatype(child)
+        elif _tag(child) == "DatatypeRef":
+            dt = datatypes.get(child.attrib.get("datatypeId"))
+
+    items = _record_items(pdin, texts)
+    if not items:
+        # A scalar process value: one item at subindex 0, which is how a
+        # VariableRef (rather than a RecordItemRef) addresses it.
+        if dt is None:
+            return None
+        items = {0: {"datatype": dt, "name": "",
+                     "minimum": None, "maximum": None, "values": {}}}
+
+    name_elem = next((c for c in pdin if _tag(c) == "Name"), None)
+    return {
+        "index": -1,
+        "source": "pdin",
+        "access": "ro",
+        "datatype": dt,
+        "name": _label(texts, name_elem.attrib.get("textId")
+                       if name_elem is not None else None),
+        "minimum": None, "maximum": None, "values": {},
+        "items": items,
+    }
+
+
 def _collect_variables(root, datatypes: dict, texts: dict) -> dict:
     """variableId -> everything needed to build a Param, minus the menu-supplied
     scaling and unit."""
@@ -179,38 +258,15 @@ def _collect_variables(root, datatypes: dict, texts: dict) -> dict:
         name_elem = next((c for c in var if _tag(c) == "Name"), None)
         minimum, maximum, values = _constraints(var, texts)
 
-        items: dict = {}
-        for rec in var.iter():
-            if _tag(rec) != "RecordItem":
-                continue
-            try:
-                subindex = int(rec.attrib.get("subindex"))
-                offset = int(rec.attrib.get("bitOffset", 0))
-            except (TypeError, ValueError):
-                continue
-            simple = next((c for c in rec if _tag(c) == "SimpleDatatype"), None)
-            item_dt = _simple_datatype(simple) if simple is not None else None
-            if item_dt is None:
-                continue
-            rec_name = next((c for c in rec if _tag(c) == "Name"), None)
-            r_min, r_max, r_values = _constraints(rec, texts)
-            items[subindex] = {
-                "datatype": Datatype(kind=item_dt.kind,
-                                     bit_length=item_dt.bit_length,
-                                     bit_offset=offset),
-                "name": _label(texts, rec_name.attrib.get("textId")
-                               if rec_name is not None else None),
-                "minimum": r_min, "maximum": r_max, "values": r_values,
-            }
-
         out[var.attrib["id"]] = {
             "index": index,
+            "source": "isdu",
             "access": var.attrib.get("accessRights", "rw"),
             "datatype": dt,
             "name": _label(texts, name_elem.attrib.get("textId")
                            if name_elem is not None else None),
             "minimum": minimum, "maximum": maximum, "values": values,
-            "items": items,
+            "items": _record_items(var, texts),
         }
     return out
 
@@ -239,6 +295,7 @@ def _param_from_ref(ref, variables: dict, texts: dict) -> Param | None:
     if var is None:
         return None
     unit = ref.attrib.get("unitCode", "")
+    source = var.get("source", "isdu")
 
     if _tag(ref) == "RecordItemRef":
         try:
@@ -253,7 +310,19 @@ def _param_from_ref(ref, variables: dict, texts: dict) -> Param | None:
                      access=var["access"],
                      datatype=_scaled(item["datatype"], ref), unit=unit,
                      minimum=item["minimum"], maximum=item["maximum"],
-                     values=dict(item["values"]))
+                     values=dict(item["values"]), source=source)
+
+    if source == "pdin":
+        # A scalar process value, parked at subindex 0 by _process_data_variable.
+        item = var["items"].get(0)
+        if item is None:
+            return None
+        return Param(index=var["index"], subindex=0,
+                     name=var["name"] or item["name"], description="",
+                     access=var["access"],
+                     datatype=_scaled(item["datatype"], ref), unit=unit,
+                     minimum=item["minimum"], maximum=item["maximum"],
+                     values=dict(item["values"]), source=source)
 
     if var["datatype"] is None:
         return None
@@ -261,7 +330,7 @@ def _param_from_ref(ref, variables: dict, texts: dict) -> Param | None:
                  description="", access=var["access"],
                  datatype=_scaled(var["datatype"], ref), unit=unit,
                  minimum=var["minimum"], maximum=var["maximum"],
-                 values=dict(var["values"]))
+                 values=dict(var["values"]), source=source)
 
 
 def _condition(ref, variables: dict):
@@ -275,7 +344,10 @@ def _condition(ref, variables: dict):
     if cond is None:
         return None
     var = variables.get(cond.attrib.get("variableId"))
-    if var is None:
+    if var is None or var.get("source") == "pdin":
+        # A condition is resolved by an ISDU read. Process data has no index to
+        # read, so a menu gated on it could never be evaluated — treating it as
+        # unconditional shows the menu rather than losing it.
         return None
     try:
         return (var["index"], int(cond.attrib["value"]))
@@ -334,6 +406,9 @@ def parse_iodd(xml: bytes, translations: dict | None = None) -> DeviceDescriptio
     texts = _build_text_map(root, translations)
     datatypes = _collect_datatypes(root)
     variables = _collect_variables(root, datatypes, texts)
+    process_data = _process_data_variable(root, datatypes, texts)
+    if process_data is not None:
+        variables["V_ProcessDataInput"] = process_data
 
     menus_by_id = {e.attrib["id"]: e for e in root.iter()
                    if _tag(e) == "Menu" and "id" in e.attrib}

@@ -87,6 +87,22 @@ class AutoDriver:
                   data={"index": index, "subindex": subindex,
                         "value": isdu.bytes_to_hex(raw)})
 
+    def read_process_data(self, ip: str, port: int) -> bytes:
+        prof = self._profile(ip)
+        if prof is None or not prof.pdin_path:
+            raise NotImplementedError("pdin_unsupported")
+        try:
+            res = self._req(ip, prof.pdin_path.format(i=port) + "/getdata")
+        except DriverError as exc:
+            if exc.status == "iot_503":
+                return b""             # no IO-Link device connected on this port
+            raise
+        hexv = (res.get("data") or {}).get("value") or ""
+        try:
+            return isdu.hex_to_bytes(hexv)
+        except ValueError:
+            return b""
+
     def read_ports(self, ip: str):
         prof = self._profile(ip)
         if prof is None:

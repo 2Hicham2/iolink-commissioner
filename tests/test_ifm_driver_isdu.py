@@ -1,7 +1,9 @@
 import json
 
 import httpx
+import pytest
 
+from iolink.vendors.base import DriverError
 from iolink.vendors.ifm import IfmDriver
 
 
@@ -60,3 +62,28 @@ def test_capabilities_report_isdu_support():
     caps = drv.capabilities()
     assert caps["can_read_isdu"] is True
     assert caps["can_write_isdu"] is True
+
+
+def test_read_process_data_returns_bytes():
+    drv, calls = make_driver({
+        "/iolinkmaster/port[3]/iolinkdevice/pdin/getdata":
+            {"data": {"value": "0BB8"}}})
+    assert drv.read_process_data("10.0.0.1", 3) == b"\x0b\xb8"
+    assert calls[0]["adr"] == "/iolinkmaster/port[3]/iolinkdevice/pdin/getdata"
+
+
+def test_read_process_data_returns_empty_bytes_for_an_empty_port():
+    def handler(req):
+        return httpx.Response(200, json={"code": 503})
+
+    drv = IfmDriver(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert drv.read_process_data("10.0.0.1", 1) == b""
+
+
+def test_read_process_data_raises_for_other_errors():
+    def handler(req):
+        return httpx.Response(200, json={"code": 400})
+
+    drv = IfmDriver(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(DriverError):
+        drv.read_process_data("10.0.0.1", 1)

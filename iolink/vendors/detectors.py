@@ -62,6 +62,7 @@ def detect_iolink_master(tree: dict) -> DeviceProfile | None:
     # endpoint into a runtime failure instead of a hidden button.
     can_read_isdu = any("iolreadacyclic/getdata" in p for p in paths)
     can_write_isdu = has_iolwrite
+    can_read_pdin = any("iolinkdevice/pdin/getdata" in p for p in paths)
     return DeviceProfile(
         kind="iolink_master",
         port_count=ports,
@@ -69,7 +70,8 @@ def detect_iolink_master(tree: dict) -> DeviceProfile | None:
                       "can_write_name": name_write_kind is not None,
                       "can_write_unit": False,
                       "can_read_isdu": can_read_isdu,
-                      "can_write_isdu": can_write_isdu},
+                      "can_write_isdu": can_write_isdu,
+                      "can_read_pdin": can_read_pdin},
         mode_path="iolinkmaster/port[{i}]/mode" if can_mode else None,
         productname_path="iolinkmaster/port[{i}]/iolinkdevice/productname",
         name_write_path=name_write_path,
@@ -78,6 +80,8 @@ def detect_iolink_master(tree: dict) -> DeviceProfile | None:
                         if can_read_isdu else None),
         isdu_write_path=("iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
                          if can_write_isdu else None),
+        pdin_path=("iolinkmaster/port[{i}]/iolinkdevice/pdin"
+                   if can_read_pdin else None),
     )
 
 
@@ -98,5 +102,7 @@ def detect_remote_io(tree: dict) -> DeviceProfile | None:
                       "can_write_ip": can_ip,
                       # A remote-IO module has no IO-Link device behind a port,
                       # so there is no acyclic channel to speak to.
-                      "can_read_isdu": False, "can_write_isdu": False},
+                      "can_read_isdu": False, "can_write_isdu": False,
+                      "can_read_pdin": False},
+        pdin_path=None,
     )

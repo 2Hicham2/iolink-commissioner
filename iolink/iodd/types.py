@@ -30,14 +30,27 @@ class Param:
     minimum: float | None = None
     maximum: float | None = None
     values: dict = field(default_factory=dict)   # raw -> label, for enums
+    # Where the bytes come from. "isdu" is an acyclic read of `index`; "pdin" is
+    # the port's cyclic process data, which has no ISDU index at all.
+    source: str = "isdu"
 
     @property
     def writable(self) -> bool:
+        # Process data is a measurement. An IODD may still declare it rw — the
+        # PN7070 does — but offering to write it would be a lie.
+        if self.source == "pdin":
+            return False
         return self.access in ("rw", "wo")
 
     @property
     def key(self) -> str:
-        """`index:subindex` — the write key and the UI's stable identifier."""
+        """The write key and the UI's stable identifier.
+
+        Process data cannot use `index:subindex`: it has no index, and the 0 it
+        would default to is a legal ISDU index that a real parameter may occupy.
+        """
+        if self.source == "pdin":
+            return f"pd:{self.subindex}"
         return f"{self.index}:{self.subindex}"
 
 

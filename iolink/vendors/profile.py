@@ -13,3 +13,4 @@ class DeviceProfile:
     name_write_kind: str | None = None         # "appspecifictag" | "iolwriteacyclic" | None
     isdu_read_path: str | None = None          # "iolinkmaster/port[{i}]/iolinkdevice/iolreadacyclic"
     isdu_write_path: str | None = None         # "iolinkmaster/port[{i}]/iolinkdevice/iolwriteacyclic"
+    pdin_path: str | None = None               # "iolinkmaster/port[{i}]/iolinkdevice/pdin"

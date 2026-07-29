@@ -20,12 +20,28 @@ class IfmDriver:
 
     def capabilities(self) -> dict:
         return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True,
-                "name_readback": True, "can_read_isdu": True, "can_write_isdu": True}
+                "name_readback": True, "can_read_isdu": True, "can_write_isdu": True,
+                "can_read_pdin": True}
 
     def read_isdu(self, ip: str, port: int, index: int, subindex: int = 0) -> bytes:
         res = self._req(
             ip, f"/iolinkmaster/port[{port}]/iolinkdevice/iolreadacyclic/getdata",
             data={"index": index, "subindex": subindex})
+        hexv = (res.get("data") or {}).get("value") or ""
+        try:
+            return isdu.hex_to_bytes(hexv)
+        except ValueError:
+            return b""
+
+    def read_process_data(self, ip, port) -> bytes:
+        """The port's cyclic input data. Empty bytes when nothing is plugged in."""
+        from iolink.vendors.base import DriverError
+        try:
+            res = self._req(ip, f"/iolinkmaster/port[{port}]/iolinkdevice/pdin/getdata")
+        except DriverError as exc:
+            if exc.status == "iot_503":
+                return b""             # no IO-Link device connected on this port
+            raise
         hexv = (res.get("data") or {}).get("value") or ""
         try:
             return isdu.hex_to_bytes(hexv)
