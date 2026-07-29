@@ -115,7 +115,13 @@ def patch(param: Param, whole: bytes, value) -> bytes:
     """
     validate(param, value)
     dt = param.datatype
+    # A device can answer with fewer bytes than the IODD describes — an empty
+    # payload from an unpopulated index, or a short read. Left-padding with
+    # zeros preserves the big-endian value and gives the field somewhere to
+    # land; without it this raises OverflowError instead of writing.
+    needed = max(1, (dt.bit_offset + dt.bit_length + 7) // 8)
+    buf = whole.rjust(needed, b"\x00") if len(whole) < needed else whole
     mask = ((1 << dt.bit_length) - 1) << dt.bit_offset
-    total = int.from_bytes(whole, "big")
+    total = int.from_bytes(buf, "big")
     total = (total & ~mask) | ((_to_raw(param, value) << dt.bit_offset) & mask)
-    return total.to_bytes(len(whole), "big")
+    return total.to_bytes(len(buf), "big")

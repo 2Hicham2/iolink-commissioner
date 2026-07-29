@@ -89,6 +89,20 @@ def test_patch_preserves_the_payload_length():
     assert len(codec.patch(p, whole, 1)) == 4
 
 
+def test_patch_pads_a_payload_shorter_than_the_field():
+    """A device can answer with fewer bytes than the IODD describes — an empty
+    payload from an unpopulated index, or a short read. That must write, not
+    raise OverflowError."""
+    p = _p(bit_length=16, bit_offset=0, gradient=None)
+    assert codec.patch(p, b"", 3000) == b"\x0b\xb8"
+    assert codec.patch(p, b"\x01", 3000) == b"\x0b\xb8"
+
+
+def test_patch_does_not_shrink_a_longer_payload():
+    p = _p(bit_length=8, bit_offset=0, gradient=None)
+    assert len(codec.patch(p, b"\x00\x00\x00\x00", 1)) == 4
+
+
 def test_encode_rejects_a_value_outside_the_range():
     p = _p(minimum=0.0, maximum=10.0, gradient=0.01)
     with pytest.raises(codec.ValidationError):
