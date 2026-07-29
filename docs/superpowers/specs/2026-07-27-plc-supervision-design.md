@@ -1,7 +1,15 @@
 # PLC supervision section — design
 
+> ⚠️ **SUPERSEDED 2026-07-28** by `2026-07-28-sigma-edge-gateway-design.md`.
+> Reading the real SIGMA API showed a PLC cannot post values directly (it would
+> need a `signalId`, a JWT and a TLS stack), so values are routed through the app
+> instead — which makes the heartbeat protocol, the MQTT transport and the
+> Mosquitto broker unnecessary. The health-state reasoning and UI shape below
+> survive and return as Phase 4 of the new design. Kept for that reasoning and
+> for the record; do not implement from this document.
+
 **Date:** 2026-07-27
-**Status:** design approved, not implemented
+**Status:** SUPERSEDED (was: design approved, not implemented)
 **Author:** brainstormed with Hicham (superpowers:brainstorming)
 
 ---

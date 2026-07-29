@@ -61,13 +61,50 @@ class FakeDiscovery:
         pass
 
 
+# Identity of the fake sensors, per port. Mirrors what a real master reports
+# through its iolinkdevice leaves, so the demo exercises the identity UI.
+DEMO_SENSORS = {
+    1: {"vendorid": 310, "deviceid": 1074, "productname": "TA2105",
+        "serialnumber": "000224320402"},
+    2: {"vendorid": 310, "deviceid": 2048, "productname": "PN7070",
+        "serialnumber": "000891447120"},
+}
+
+
 class FakeVendor:
     def __init__(self):
         self._names = {}
         self._modes = {}
+        # Acyclic parameter store, keyed (port, index). Seeded with the standard
+        # identity indices a real device answers.
+        self._isdu = {}
+        for port, info in DEMO_SENSORS.items():
+            self._isdu[(port, 0x10)] = b"ifm electronic"
+            self._isdu[(port, 0x12)] = info["productname"].encode()
+            self._isdu[(port, 0x15)] = info["serialnumber"].encode()
+            self._isdu[(port, 0x16)] = b"AA"
+            self._isdu[(port, 0x17)] = b"1.4.0"
 
     def capabilities(self):
-        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}
+        return {"can_write_name": True, "can_write_unit": False,
+                "can_write_mode": True, "can_read_isdu": True,
+                "can_write_isdu": True}
+
+    def read_leaf(self, ip, port, leaf):
+        info = DEMO_SENSORS.get(port)
+        if info is None:
+            return None
+        if leaf == "serialnumber":
+            # Served from the mutable ISDU store so writing index 21 in the
+            # expert panel simulates swapping the physical sensor.
+            return self._isdu.get((port, 0x15), b"").decode() or None
+        return info.get(leaf)
+
+    def read_isdu(self, ip, port, index, subindex=0):
+        return self._isdu.get((port, index), b"")
+
+    def write_isdu(self, ip, port, index, subindex, raw):
+        self._isdu[(port, index)] = raw
 
     def read_ports(self, ip):
         n = PORTS_BY_IP.get(ip, 8)
@@ -93,7 +130,7 @@ def build_app():
         os.remove(db)
     vendor = FakeVendor()
     app = create_app(FakeDiscovery(), db_path=db, edge_subnet="192.168.1.0/24",
-                     driver_lookup=lambda name: vendor)
+                     driver_lookup=lambda name, ip=None: vendor)
 
     @app.on_event("startup")
     def _seed():

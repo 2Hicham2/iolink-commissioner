@@ -13,12 +13,158 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 - Tests: 81 backend pytest + 7 frontend Vitest passing (on the feature branch).
 
 ### Pending
+
 - Final whole-branch review + merge decision for `feat/remote-io-ifm-support`.
 - M2-balluff + M2-turck concrete drivers; exact per-model faceplates; mDNS discovery; auth + audit log.
 - M1 hardware smoke test on a real Linux edge box on the plant segment (deferred).
 - Wellauto AUCP 12DIOP port-config blocked pending its Modbus register map.
 
 ## Session log
+
+### 2026-07-29 (later) — AL1590 live probe: it has its own IODD stack; S3 becomes hybrid
+
+**Both devices are ONLINE:** AL1590 `192.168.1.12`, AL4042 `192.168.1.102`. **ICMP ping fails on both — do not use ping to decide whether they are up.** Use DCP scan or an IoT-Core request. `POST /api/scan` on the running app found them immediately.
+
+**AL1590 addressing:** `gettree` **must** be sent as `/gettree` (leading slash); bare `gettree` returns 404. IoT-Core 5.3.2, 630 leaves, tree saved during the session. `iolinkmaster/numberofports` does **not** exist on this firmware — ports are enumerated as `iolinkmaster/port[N]/...` directly.
+
+**The master carries a full IODD stack** (components `ifm.IoddManager 4.1.2.0`, `ifm.IoddParser`, `ifm.IoTCore.Profile.IoddExtender`):
+
+- `ioddmanager/get_iodd_inventory` — **34 IODDs already stored**, incl. PN7070 family (`device_id` 401) and an IO-Link **1.0** file. Returns `vendor_id`/`device_id`/`device_name`/file path.
+- `ioddmanager/decode_parameter` / `encode_parameter` — the master does the bit-level codec. **Requires `variable_id`** (the IODD `Variable id`), not an index — its API is IODD-native. Full contract not yet known: no sensor was connected to probe it.
+- `ioddmanager/download_iodd` + `autodownload_iodd` (observed `false`) — **the master can fetch from IODDfinder, which our app cannot** (see the 401 note in the earlier entry).
+- `get_iodd_info` returns metadata **including `vendor_logo` as a raw PNG byte array** — responses can be very large; don't dump them blind.
+
+**Decision: S3 goes hybrid**, both sources behind one `IoddProvider` interface. **`LocalProvider` (our store+parser+codec) is built FIRST**, `NativeProvider` (the master's ioddmanager) second — the portable path is the one that must exist for the factory-agnostic rule, and building ifm-first would shape the interface around `variable_id` and break on the first Balluff/Turck master. `DeviceDescription`/`Param` are ours; no ifm concept may escape `native.py`. Spec updated accordingly (§2.1, §3, §12, §13).
+
+**BUG FOUND AND FIXED in today's S1 code.** `iolink/identity.py` looked for a leaf named `serialnumber`; the AL1590's real leaf is **`serial`**. It would have silently fallen through to ISDU and lost `vendor_id`/`device_id` — which are the IODD lookup key, so S3 would have failed to resolve anything. `_LEAF_FIELDS` now maps each field to a tuple of candidate leaf names, first answer wins. **The bug survived every test because the test fake used my wrong name** — a reminder that fakes only prove internal consistency.
+
+**Task 11 step 2 is ANSWERED → Task 8 (`read_leaf`) is needed and will work.** Confirmed leaves: `iolinkmaster/port[N]/iolinkdevice/{vendorid, deviceid, serial, productname, revision, status}`.
+
+**Empty ports answer `503 "No IO-Link device connected"`.** That is "port empty", NOT a read failure — `identity.py` currently conflates the two and should distinguish them.
+
+**Also found, outside S3 scope but valuable:**
+- `iolinkmaster/port[N]/datastorage/` (+ `size`, `maxsize`) — per-port **Data Storage**, i.e. **S4 backup/restore largely done in firmware**. NOTE: Data Storage is *not* an IODD — it's an opaque copy of a sensor's parameter values, no labels or units. Do not conflate them.
+- `getdatamulti` / `setdatamulti` — batched reads/writes, which would remove the per-parameter round-trip cost flagged in the S1 design.
+
+**Still no IO-Link sensor connected** — every port returns 503. Hardware verification of S1 Tasks 11.3–11.5 and of `NativeProvider` remains blocked on that.
+
+### 2026-07-29 — S3 design: IODD parameterisation (spec only, not implemented)
+
+- Spec: `docs/superpowers/specs/2026-07-29-iodd-parameterisation-design.md`. Purpose decided: **commissioning** (configure a sensor correctly); correct units for the SIGMA gateway are a downstream benefit of the same codec, not the goal.
+- **Verified live 2026-07-29 — IODDfinder cannot be used programmatically.** The search API is open (`GET https://ioddfinder.io-link.com/api/drivers?productName=PN7070` returns real records — ifm PN7070 = vendorId **310**, deviceId **399**, ioddId **105**, IO-Link 1.1), but **every download route returns 401 Unauthorized** without an account. `/api/drivers/download/zip?ioddId=105` "succeeds" but ignores the parameter and returns the driver-list JSON. **Do not build an automatic IODD fetch** — it would need credentials on every customer edge box. Upload is the only sourcing path, which also suits offline plant networks.
+- Four design decisions, all agreed: **follow the vendor's `MenuCollection`** rather than a flat list or our own curation (keeps it vendor-agnostic); **upload-only** store keyed by `(vendor_id, device_id)` read from the file's own `DeviceIdentity`; **staged writes** with per-parameter verdicts (written/differs/refused/unreadable) — IO-Link has no transaction, so no atomicity is claimed; default to the **Maintenance** role menu set with a switch to Specialist.
+- Architecture: `iolink/iodd/` = `store.py`, `parser.py` (**pure**), `codec.py` (**pure**), `params.py`. The two risky units have no driver/inventory/FastAPI imports so they are exhaustively testable without hardware.
+- Key hazards recorded: `bitOffset`/`bitLength` extraction for `RecordT`; `physical = raw × gradient + offset` scaling (reversing it silently mis-sets a switch point); **read-modify-write for records** because subindex writes are not universally supported, with a **re-read immediately before patching** so a concurrent change in the same index isn't silently overwritten.
+- **Blocked on sample files.** Hicham is manually downloading 3 IODDs → `docs/iodd-samples/` (ifm PN7070 for 1.1, any IO-Link 1.0 device, one non-ifm vendor). Implementation must not start before they exist; task 1 of the plan is verifying the §4/§5 assumptions against them. If a sample contradicts the spec, the file wins.
+- Reminder for whoever picks this up: **an IODD is never loaded into a sensor.** It lives in the app; a port *resolves* to one via `(vendor_id, device_id)`, never stores a binding — a stored binding goes stale on a sensor swap and would write to the wrong indices.
+
+### 2026-07-29 — S1+S2: sensor identity and expert ISDU access (spec, plan, implementation)
+
+- **Design + plan written.** `docs/superpowers/specs/2026-07-29-iolink-sensor-identity-isdu-design.md` and `docs/superpowers/plans/2026-07-29-iolink-sensor-identity-isdu.md`. Scope deliberately limited to **S1 (identity block) + S2 (raw ISDU)**; S3 (IODD store/parser/codec) and S4 (parameter backup/restore) get their own specs later.
+- **Key clarification for the record:** an **IODD is not loaded into the sensor**. It is a vendor XML datasheet stored in *our app*, keyed by `(vendorID, deviceID)`, that explains what a sensor's indices mean. Ports never own an IODD — they *resolve* to one from what the port reports, so a sensor swap can't leave a stale binding writing to the wrong indices.
+- **Implemented (backend, Tasks 1–7):**
+  - `iolink/isdu.py` — pure IO-Link standard index map (0x10 vendor name, 0x12 product name, 0x15 serial, 0x16/0x17 revisions; 0x02 SystemCommand; 24 = app-specific tag) + string/uint/hex codecs. No I/O.
+  - `IfmDriver.read_isdu` / `write_isdu`; **`write_port_name` and the tag read now go through them**, so index 24 is no longer hardcoded in two places. `binascii` dropped.
+  - `AutoDriver.read_isdu` / `write_isdu` driven by new `DeviceProfile.isdu_read_path` / `isdu_write_path`, detected from `gettree`. Read and write detected **separately** — a master may expose one without the other. `detect_remote_io` explicitly reports both as false.
+  - `Port`/`PortInfo` gained `vendor_id`, `device_id`, `vendor_name`, `product_name`, `serial`, `hw_rev`, `fw_rev` (+ `identity_read_at`, `identity_confirmed_at` on `Port`). Schema **auto-migrated** by the existing dataclass-driven ALTER TABLE — no migration code. `_PORT_INT_COLS` extended so the two IDs store as INTEGER.
+  - `iolink/identity.py` — `IdentityService`. Reads **master tree leaves first, ISDU second** (VendorID/DeviceID are in Direct Parameter Page 1, *not* ISDU-addressable, so ISDU-only masters honestly leave them empty). Skips every port whose mode ≠ IO-Link. Compares `serial` to the stored baseline → `swap: "" | "replaced" | "removed"`; a **failed read never flags a swap** and never touches the baseline.
+  - `iolink/isdu_service.py` — expert access with server-side guards: **index 2 refused** (`isdu_index_forbidden`), value must be echoed in a `confirm` field (`isdu_confirm_mismatch`), bad hex rejected before any device call (`isdu_bad_hex`), and **every write is followed by a read-back** returned as `readback` + `readback_status` (`ok`/`differs`/`unsupported`).
+  - API: `GET /api/masters/{mac}/identity`, `POST .../identity/refresh`, `POST .../ports/{port}/identity/confirm`, `POST` + `PUT .../ports/{port}/isdu`. 501 when the driver can't do ISDU.
+- **Implemented (frontend, Tasks 9–10):** `SensorIdentity.jsx` (product + short serial, tooltip with the full block, "Capteur remplacé/retiré" badge + Confirmer) and `IsduPanel.jsx` (collapsed by default, hidden unless `can_read_isdu`, write section hidden unless `can_write_isdu`, write disabled until value/confirm match). Wired into `PortConfigPanel.jsx` (+ `mac` prop threaded from `ConnectorView.jsx`); `api.js` gained a `put` helper; `mockApi.js` stubbed so the demo build still works.
+- **Design rules recorded in the spec:** a confirmed swap updates the baseline and **nothing else** — port name, unit, mode and the SIGMA `signalId` all stay put, because a SIGMA signal is the *measuring point*, not the sensor (and SIGMA signals are immutable anyway).
+- **Tests: 217 backend passed / 2 skipped** (was 168/2) and **36 frontend passed** (was 29); `npm run build` OK.
+- **New frontend devDependencies:** `@testing-library/react` + `@testing-library/jest-dom`, plus `frontend/vitest.setup.js` and a `setupFiles` entry in `vite.config.js`. Until now *no* frontend test rendered JSX — they only exercised exported helpers. Flagged for Hicham: this is a new capability for the whole suite, not just these two components.
+- **NOT done — hardware-gated (Tasks 8 and 11):** the AL1590 (recorded 192.168.1.12) is not answering and **no IO-Link sensor is on the bench yet** (Hicham is sourcing one). Still to verify on metal: whether the AL1590 exposes `iolinkdevice/vendorid` / `serialnumber` as tree leaves (**this decides whether Task 8 — `read_leaf` — is implemented or skipped**; the ISDU fallback already works and is tested), a real sensor's identity values, the index-24 round trip through the new generic path, a real swap, and the AL4042 negative test (`can_read_isdu` false → 501).
+- **Uncommitted.** This work sits on top of the already-uncommitted `feat/remote-io-ifm-support` changes; nothing was committed or pushed.
+
+### 2026-07-28 — UI fix: modules are no longer labelled "maîtres"
+
+- **Bug (Hicham spotted):** the inventory listed the ifm AL4042 as a *maître* and counted it in the "Maîtres" KPI. The backend was already correct (`kind:"remote_io"` + `classification:"other_device"` for the AL4042 vs `kind:"iolink_master"` + `likely_master` for the AL1590) — **the frontend simply ignored `kind`.**
+- Fix (frontend only, no Python touched): new `KindBadge.jsx` (`kindLabel`: `iolink_master`→"Maître", `remote_io`→"Module E/S", unknown→null, mirroring `InterfaceBadge`); `MetricsRow` now shows **two** counts, "Maîtres" and "Modules E/S"; table header `maître`→`appareil`; rename aria-label/placeholder → "l'appareil"; the row action reads **"Configurer les voies"** for `remote_io` and "Configurer les ports" otherwise; `ScanBar` h1 + `frontend/index.html` title → "Appareils IO-Link"; `.kind-badge` styles added next to `.iface-badge`.
+- Verified live at 127.0.0.1:8080 — AL1590 → "Maître", AL4042 → "Module E/S", KPIs read Maîtres 1 / Modules E/S 1. Frontend suite **25 tests pass** (incl. new `kindLabel` test), `npm run build` OK. NOTE: the browser caches `index.html`, so a cache-busting reload is needed to see a new build.
+- Hardware was unplugged during this session (the PC lost its 192.168.1.x address), so both devices show offline — unrelated to the fix.
+
+### 2026-07-28 — SIGMA edge gateway design written + committed (supersedes the PLC supervision spec)
+
+- Spec: `docs/superpowers/specs/2026-07-28-sigma-edge-gateway-design.md`. The 2026-07-27 PLC supervision spec is marked **SUPERSEDED** in its own header (heartbeat + MQTT + Mosquitto all dropped; its health reasoning returns as P4).
+- **Two SIGMA API facts verified while writing it, both shaping the design:**
+  - `/api/production/machine-signals/{id}` is **GET only** — no PUT/PATCH/DELETE. **A SIGMA signal is immutable once created**: the app can never rename, re-unit or delete one. Hence publication is an explicit user action (not a side effect of saving a port name) and local renames are shown as **drift**, not synced.
+  - `POST /api/monitoring/signal-values` takes **one value per request** — no batch array. That sets the queue drain rate and forces a rate cap + retention cap.
+- Design in one line: new `iolink/gateway/` package — `sigma_client` / `registry` / `publisher` / `queue` / `collector` / `plc_ingress`. One signal pipeline, two ingress adapters, outbound-only egress. Ingress adapters only enqueue; resolution/retry/backoff live once behind the queue.
+- **Identity resolution (the crux):** the app is factory-agnostic (`line`/`machine` are free text) but SIGMA needs a numeric `machineId` — resolved by fetching `GET /api/production/machines` at publish time and letting the user pick, storing the id per master. Nothing factory-specific enters the codebase. Dedupe on `(machineId, iotNumber, port)` against SIGMA's own list, so publish is idempotent and survives loss of the local DB.
+- Phase order (build what we can prove on hardware we own): **P1** connector → **P2** IO-Link telemetry + store-and-forward → **P3** PLC ingress → **P4** supervision. P1/P2 are live-validatable today; P3 is simulator-only until a PLC exists and must be journalled as such.
+- Open questions recorded in §13 (duplicate handling, JWT lifetime, whether missing `type` really causes the "Autre" mislabelling, PLC→edge reachability). None block P1.
+
+### 2026-07-28 — KEY HARDWARE FINDING: the AL4042 *stages* its IP — it applies at boot, not on write
+
+- **Symptom (Hicham): "why now I can't change the IP".** Reproduced: `POST .../ip` to move the AL4042 .25 → .26 returned **HTTP 409 after 31 s** and the device stayed at .25.
+- **Root cause — a device behaviour we had never observed:** after the failed call the device *answering at .25* reported `fieldbussetup/network/ipaddress = 192.168.1.26`. **The write had succeeded.** The ifm **fieldbus** network block is only STORED by `setblock`; it is applied at the next boot. The AL1590's **br0/IoT** interface applies immediately — so the app's "verify at the new address" assumption held for one interface and silently failed for the other. Earlier in the session the AL4042 *did* appear to move .250 → .25 only because it was power-cycled during the cable rewiring.
+- `/firmware/reboot` exists on the AL4042 (same container as the already-used `/firmware/signal`); device services are `factoryreset, install, reboot, setblock, setdata, signal, getdata…`.
+- **Fix:**
+  - Drivers gained `reboot(ip)` (via `address_write`, the reply is lost by definition) and `is_reachable(ip)` — a deliberately cheap `timeout=2, retries=0` liveness probe.
+  - `IpService.set_ip(..., restart=False)`: verification now **polls** (`_reachable`, injectable `sleep`) — 3 tries when not restarting, 12 when restarting so a rebooting device has time. If the new address never appears **but the device still answers on the old one**, the outcome is `pending_restart`, NOT `verify_failed`: the write worked and the user needs to restart, not retry.
+  - New `POST /api/masters/{mac}/reboot`; `IpRequest.restart` (default **False** — a restart drops the device's I/O and must not happen to a running machine unasked).
+  - Frontend: "Redémarrer pour appliquer" checkbox (IoT-Core devices only), honest note text, and `pending_restart` renders as *"Adresse enregistrée — redémarrez l'appareil pour appliquer X"* instead of an error.
+- **Trap avoided:** `_reachable` first polled via `identify()`, which carries the default `timeout=10, retries=2` — 6 polls would have been ~3 minutes, far worse than the bug. Hence the cheap `is_reachable` probe; `identify` remains a one-shot fallback for drivers without it.
+- **Live-validated on the AL4042:** `restart:false` → **409 `{"detail":"pending_restart"}` in 10.6 s** (was 31 s + wrong verdict); `restart:true` → **`{"ok":true}` in 4.6 s**, device physically moved .25→.26 (ARP + ping confirmed), inventory updated, then moved back to **.25** the same way. Backend **168 passed / 2 skipped** (2 new service tests with a staging fake), frontend 29/29, build OK.
+- Current hardware state: **AL4042 online at 192.168.1.25**; AL1590 recorded at 192.168.1.12 and not answering.
+
+### 2026-07-28 — Fix: IP change took ~31 s (retrying a response that can never arrive)
+
+- **Symptom (Hicham):** after the block-write fix, changing an IP left the modal sitting on "Écriture (DCP)…" for ~30 s.
+- **Cause:** an address write is *self-destructive* — the device applies the new IP immediately, so its reply is sent from an address that no longer exists and never arrives. `iot_request` then did what it always does: `timeout=10`, `retries=2` → 10 + 0.3 + 10 + 0.6 + 10 ≈ **31 s of dead time on a write that had already succeeded.** With a stale inventory IP you paid it twice (`_has_br0` probe + the write) ≈ 60 s.
+- **Fix:** new `address_write(send)` helper + `ADDR_WRITE = {"timeout": 3, "retries": 0}` in `vendors/base.py`. An address write no longer retries, and a **transport** failure is treated as the expected outcome; an `iot_*` refusal still raises, because that means the device answered and said no. `IpService` already verifies by re-identifying at the new address — that is the real proof. Applied to `IfmIoDriver.set_ip`, `AutoDriver.set_ip` (fieldbus block) and `AutoDriver._set_ip_br0` (all three calls — if br0 was already static, the address write moves the device and the later calls are lost, and mode is already correct in that case).
+- **Also hardened `_has_br0`:** it used to swallow *any* `DriverError` as "no br0", so an unreachable device would silently fall through and reconfigure the **fieldbus** interface instead of the IoT one. Now only a definitive device answer means False; `unreachable_*` propagates. Probe also dropped to `timeout=5, retries=1`.
+- **Frontend:** the modal announced "Écriture (DCP)…" even when the write went over IoT-Core — new exported `writeTransport(master)` mirrors `IpService`'s routing and the label/help text now tell the truth; a busy hint with a spinner explains the device is briefly unreachable by design; Annuler is disabled mid-write. 4 new Vitest cases for `writeTransport`.
+- **Measured on hardware:** `POST /api/masters/.../ip` on the AL4042 → `{"ok":true}` in **3.6 s** (was ~31 s). Device intact at .25, gateway 192.168.1.1, dhcp 0. Backend **166 passed / 2 skipped** (incl. new no-retry + still-raises-on-refusal tests), frontend **29/29**, build OK.
+- Caveat: the timed run wrote the device's *current* address, so the response was not actually lost. The lost-response path is covered by unit test (`test_set_ip_survives_lost_response_and_does_not_retry`); the worst case is now bounded at 3 s by `ADDR_WRITE` rather than 31 s.
+
+### 2026-07-28 — Fix: AL4042 IP change failed ("config réseau verrouillée") — wrong write pattern, NOT a lock
+
+- **Symptom (Hicham):** setting the AL4042 to 192.168.1.25 failed with *"Erreur : refusé par l'appareil (config réseau verrouillée)"*. The message was a **frontend guess** — `App.jsx` mapped *any* `iot_*` backend status to "config réseau verrouillée", hiding the real code.
+- **Diagnosis on the live device** (AL4042 @ .250, fw `AL4x4x_fw_modtcp_1.4.0.154`): not locked at all — `dhcp` already read `0` (static) and `ipaddress` read fine. Probing showed:
+  - `/fieldbussetup/network/ipaddress/setdata` → **400**, even writing back the value it already had
+  - `/fieldbussetup/network/subnetmask/setdata` → **400**
+  - `/fieldbussetup/network/setblock` with a **partial** `datatoset` (ip+mask only) → **400**
+  - `/fieldbussetup/network/setblock` with a **complete** `datatoset` (`ipaddress`+`subnetmask`+`ipdefaultgateway`+`dhcp`) → **200** ✅
+- **Contract (confirmed on hardware):** `fieldbussetup/network` is a **block parameter**. Per-leaf `setdata` is not supported, and a partial block is rejected — all four fields must go in one `setblock` under `datatoset`. (The tree marks these leaves `profiles:["parameter","datarequired"]` next to a `setblock` service.) This is the same lesson as the AL1590 `br0` fix on 2026-07-22, which was never applied to the fieldbus path.
+- **Fix:** `IfmIoDriver.set_ip` and `AutoDriver.set_ip` (fieldbus branch) now send one complete `setblock`; an omitted gateway is **read back from the device** rather than cleared (new `IfmIoDriver._current`), and `dhcp` is forced to `0` so a static address survives a reboot. Old test `test_set_ip_writes_network_block` asserted the *wrong* contract and was replaced by `test_set_ip_writes_one_complete_block` (asserts zero per-leaf setdata + exact block) and `test_set_ip_fills_omitted_gateway_from_device`.
+- **Frontend:** `iot_*` now renders the device's actual code — *"refusé par l'appareil (code 400)"* — instead of guessing a cause. The wrong guess is what made this look like a device lock for weeks.
+- **Live-validated end to end:** `POST /api/masters/00:02:01:70:15:5b/ip` with the device's current IP and an **empty** gateway → `{"ok":true}`; device still reachable, gateway **preserved** at 192.168.1.1, `dhcp` still 0. Backend **166 passed**, frontend 25/25, build OK.
+- NOTE: the IP modal's help text still says *"Le maître est adressé par sa MAC (DCP)"* even for a module, where the write actually goes over IoT-Core. Wording fix pending.
+
+### 2026-07-28 — Fix: inventory action buttons bled outside the card
+
+- **Bug (Hicham screenshotted):** the row action buttons rendered outside the white card, over the page background. Cause: the actions cell has an intrinsic width of **438px** (three labelled `white-space: nowrap` buttons), pushing the table to 933px, while `.card` only had `overflow-x: auto` **below 760px** — leaving a dead zone from 760px up to ~1000px where the table simply overflowed a `overflow: visible` card. At `.wrap` max-width 980 the labelled table could in fact **never** fit its own content box (908px), so it was slightly clipped even at full desktop width.
+- Fix, three parts: `.card` gets `overflow-x: auto` at **every** width (content scrolls inside its container instead of bleeding); `.wrap` max-width **980 → 1040** so the labelled row genuinely fits on desktop; below **1080px** the two secondary actions collapse to icon-only via a new `.btn-label` span, with `title` added to match the existing `aria-label` so a collapsed button still explains itself. The primary "Configurer les ports/voies" keeps its text at all widths.
+- Verified: 1280px → table fits, no scroll, labels shown; 800px → actions cell 438→**293px**, labels collapsed, tooltips present, card scrolls 60px internally instead of overflowing; 375px → no page-level horizontal scroll, metrics 2-up. Build OK, **25/25 tests pass**.
+
+### 2026-07-28 — UI polish pass (styles.css only)
+
+- **Layout bug fixed from the same session:** `.metrics` was hardcoded `repeat(3, 1fr)` while the Modules E/S tile made it four — now `repeat(auto-fit, minmax(150px, 1fr))`, so future tiles can't break the row. Mobile keeps its 2-column override.
+- **Hierarchy bug fixed:** `.kind-badge` and `.iface-badge` were both solid `#3743F6` pills sitting side by side. Kind (what the device *is*) is now a tinted pill — accent for a master, neutral for a module; interface role (which interface we reached) is a small monospace outlined tag, matching the addresses it annotates. Duplicate base rules merged.
+- **Status lamp (the one deliberate flourish):** `.dot` gained a halo ring + soft glow when lit and sits flat/inert when off, so online/offline reads before any text — the same LED vocabulary already used in the connector faceplate.
+- Typography: `.mono` now uses `tabular-nums`; table headers and metric labels set as uppercase letterspaced 11px labels; metric values 26px/600 tabular.
+- Consistency + quality floor: button radius 8→10px to match inputs; `prefers-reduced-motion` block added for the spinners and toast.
+- Verified: `npm run build` OK, **25/25 frontend tests pass**, no horizontal overflow at 1280px or 375px, metrics grid 4-up desktop / 2-up mobile. Devices were offline during this pass (plant cable unplugged), so the lit-lamp state was verified by computed style rather than on real online rows.
+
+### 2026-07-28 — Design direction: edge gateway feeding SIGMA (brainstorm, NOT specced/built yet)
+
+- Read the real SIGMA API (`https://sigma.qrcodeready.com/api/docs` — Nelmio/Swagger; the spec lives in `script#swagger-data`, there is **no** `/api/docs.json`). 87 endpoints, auth = **JWT Bearer** via `POST /api/login`.
+- **Key finding:** `POST /api/production/machine-signals` takes `{machineId, iotNumber, port, name, type, unit}` — *exactly* this app's port-config data model — and returns a **`signalId`**; values then go to `POST /api/monitoring/signal-values` `{signalId, value, recordedAt, status, payload}`. SIGMA also exposes `machines/{id}/start|stop|status` and `production/downtimes`.
+- Possible root cause for the long-standing "Autre/signal" type bug: `type` is **not required** on `machine-signals`, so signals created without it fall back to a generic label. **Not verified.**
+- **Direction agreed with Hicham (design only):** the app becomes an **industrial edge gateway** — one signal pipeline with two ingress adapters (IO-Link masters *polled by* the app; PLCs *POST* plain HTTP/JSON with **names** to the app), a signal registry holding name⇄signalId, and a **store-and-forward** queue, pushing outbound-only to SIGMA. PLCs never talk to SIGMA directly (no TLS/JWT/signalId in PLC code). Supervision then falls out for free — this **supersedes** the heartbeat/MQTT design in `docs/superpowers/specs/2026-07-27-plc-supervision-design.md` (Mosquitto no longer needed).
+- Hard constraints established: DCP is layer-2 **and** the edge box is behind NAT → **the edge always initiates**, SIGMA can never call in; one edge box **per network segment**, not per factory.
+- Proposed build order (prove on hardware already owned first): P0 package + clean API for handover · P1 SIGMA connector (machine-signals→signalId) · P2 IO-Link telemetry + store-and-forward · P3 PLC ingress · P4 supervision view · P5 login/roles/audit log.
+- Deployment/security direction: Docker image with pinned tags; secrets mounted at runtime, never baked into the image; **per-site scoped SIGMA account + short-lived tokens** so a compromised edge box has a one-site blast radius; licence enforced by phoning SIGMA. Updates need: version endpoint, DB backup before forward-only migration, `/api/v1` versioning, version reported to SIGMA.
+- Architecture explainer artifact: https://claude.ai/code/artifact/9dd1ba4b-9288-41be-99a8-b730edaea11f
+
+### 2026-07-28 — Daisy-chain topology validated live (AL4042 back online)
+
+- Physical wiring changed to line topology: **PC → AL4042 port 1 → AL4042 port 2 → AL1590 IoT port** (no external switch). The AL4042's internal 2-port switch forwards the AL1590's traffic.
+- Gotcha confirmed in practice: plugging the AL4042 into an AL1590 **fieldbus** port isolates it (fieldbus and IoT are separate networks inside the master) — it must go on the IoT-side segment.
+- One-click "Lancer la découverte" now shows BOTH devices online, one row each (no duplicates): AL1590 `00:02:01:10:c1:aa` @ 192.168.1.10, AL4042 `00:02:01:70:15:5b` @ 192.168.1.250 — AL4042 found via the IoT-Core sweep.
+- Added `iolink-live` (serve_local.py :8080) and `iolink-demo` (demo.py :8099) entries to `~/.claude/launch.json` for the in-app browser preview.
 
 ### 2026-07-22 — Fix: IoT-interface IP-set (was DcpTimeoutError) + multiprotocol dedupe (commit e7f6760)
 - **Bug 1 (Hicham hit live):** changing the AL1590 IoT interface IP failed — `IpService` routed all non-`remote_io` masters to DCP, but the IoT port doesn't accept DCP IP-set → `DcpTimeoutError`. Fix: route IoT-interface masters (`kind==remote_io` OR `interface_role in ("iot","single")`) to the vendor driver's IoT-Core `set_ip`; DCP only for `fieldbus`. `AutoDriver.set_ip` now detects `network/br0` (the IoT interface's OWN network, separate from the fieldbus at `fieldbussetup/network`) and writes it via `br0/ipv4/address0/setblock` with payload `{"datatoset":{"address":...,"subnetmask":...}}` then `br0/ipv4/mode/setdata {"newvalue":1}` (1=Static, 2=DHCP — it was on DHCP, hence the 169.254 link-local). Safe order: address block first, mode last.
