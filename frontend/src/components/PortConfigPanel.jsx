@@ -3,7 +3,6 @@ import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw } from "lucide-
 import { UNITS, PIN4_MODES, PIN2_MODES } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
-import IsduPanel from "./IsduPanel.jsx";
 import IoddManager from "./IoddManager.jsx";
 import ProcessDataStrip from "./ProcessDataStrip.jsx";
 
@@ -214,8 +213,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
           )}
         </div>
       )}
-
-      {isIoLink && <IsduPanel mac={mac} port={port.port} caps={caps} />}
     </div>
   );
 }
