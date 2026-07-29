@@ -257,6 +257,18 @@ ExternalTextCollection
   are `ValueRange lowerValue/upperValue`.
 - **Scaling is pervasive**, not exceptional: `unitCode`, `gradient`, `offset` and
   `displayFormat` appear 86 times in the ifm file and 26+ in the SICK one.
+- **CORRECTED 2026-07-29: scaling belongs to the MENU REFERENCE, not the
+  variable.** `gradient`, `offset`, `unitCode` and `displayFormat` sit on
+  `<VariableRef>`, not on `<Datatype>`. The ifm PN7070 references `V_SP1` from
+  three different menus with three different `unitCode`s — bar, psi and MPa —
+  selected by a `<Condition>` on the unit-selection variable. **The device always
+  stores raw; only the presentation changes.** Reading scaling from the datatype,
+  as this spec originally implied, would have produced unscaled values for every
+  parameter. The parser therefore synthesises a `Datatype` per menu reference,
+  which leaves the already-tested codec untouched.
+- **`<Condition variableId=... value=...>` gates menu visibility.** Not
+  interpreted in S3 — every conditional menu is shown. Interpreting conditions is
+  a candidate increment once the parameter form works.
 - **A menu can reference a single record item**, not just a whole variable
   (`RecordItemRef`). The parser flattens each referenced item into its own
   displayable parameter carrying its parent's index.
@@ -504,6 +516,14 @@ confirm the physical behaviour changed as expected.
    labels. The UI can be genuinely French.
 4. **Does the AL1590 support subindex-addressed ISDU writes?** If yes, records get
    a faster path. The read-modify-write default works either way.
+7. **How is `unitCode` turned into a symbol?** `Param.unit` currently holds the
+   raw IO-Link unit code (`1137`, `1141`, `1013`), so the UI would display "1137"
+   instead of "bar". The mapping is a standard table shipped in
+   `IODD-StandardDefinitions*.xml`, which is **not** present in any of the three
+   sample packages. **This must not be guessed** — mislabelling a pressure as a
+   temperature is exactly the silent failure this design keeps trying to avoid.
+   Resolve by obtaining the standard-definitions file, or by reading the unit
+   symbol from the master's own IODD store, before the parameter form ships.
 5. **What is `decode_parameter`'s full contract?** Confirmed it requires
    `variable_id`; the remaining fields are unknown because no sensor was connected
    when it was probed. Resolved during `NativeProvider`, which is built after

@@ -52,6 +52,24 @@ def _device_xml(zip_bytes: bytes) -> bytes:
     return fallback
 
 
+def _translations(zip_bytes: bytes) -> dict:
+    """Language code -> that language's translation member.
+
+    Only French is collected: it is the app's UI language, and pulling every
+    language would parse eight documents to display one.
+    """
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    except zipfile.BadZipFile:
+        return {}
+    out = {}
+    for name in archive.namelist():
+        stem = name[:-4].lower() if name.lower().endswith(".xml") else ""
+        if stem.endswith("-fr"):
+            out["fr"] = archive.read(name)
+    return out
+
+
 class IoddStore:
     def __init__(self, data_dir: str, db_path: str):
         self._dir = data_dir
@@ -69,7 +87,7 @@ class IoddStore:
     def add(self, zip_bytes: bytes) -> dict:
         xml = _device_xml(zip_bytes)
         try:
-            desc = parse_iodd(xml)
+            desc = parse_iodd(xml, _translations(zip_bytes))
         except IoddParseError as exc:
             # Nothing is written on rejection: an unparseable IODD must never
             # enter the store, or every later lookup inherits the problem.
@@ -110,7 +128,8 @@ class IoddStore:
             return None
         try:
             with open(row["path"], "rb") as fh:
-                desc = parse_iodd(_device_xml(fh.read()))
+                raw = fh.read()
+            desc = parse_iodd(_device_xml(raw), _translations(raw))
         except (OSError, IoddParseError, IoddStoreError):
             return None          # row without a readable package: treat as absent
         self._cache[key] = desc
