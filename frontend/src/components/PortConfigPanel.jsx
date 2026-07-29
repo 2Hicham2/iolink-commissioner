@@ -4,6 +4,8 @@ import { UNITS, PIN4_MODES, PIN2_MODES } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IsduPanel from "./IsduPanel.jsx";
+import ParamForm from "./ParamForm.jsx";
+import IoddManager from "./IoddManager.jsx";
 
 const IOLINK = "IO-Link";
 const CQ_VALUES = PIN4_MODES.map((m) => m.value);
@@ -26,6 +28,12 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [identityRow, setIdentityRow] = useState(null);
   const [identityBusy, setIdentityBusy] = useState(false);
   const [identityError, setIdentityError] = useState("");
+
+  const [paramsData, setParamsData] = useState(null);
+  const [paramsError, setParamsError] = useState("");
+  const [paramsBusy, setParamsBusy] = useState(false);
+  const [role, setRole] = useState("");
+
   useEffect(() => {
     setCq(initialCq(port));
     setIq(initialIq(port));
@@ -33,6 +41,9 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setUnit(port?.unit || UNITS[0]);
     setIdentityError("");
     setIdentityRow(null);
+    setParamsData(null);
+    setParamsError("");
+    setRole("");
   }, [port]);
 
   const isIoLink = cq === IOLINK;
@@ -49,6 +60,32 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       if (r.ok) setIdentityRow(r.body.find((row) => row.port === port.port) || null);
     })();
     return () => { cancelled = true; };
+  }, [mac, port?.port, isIoLink]);
+
+  async function loadParams(nextRole) {
+    if (!port || !isIoLink || !mac) return;
+    setParamsBusy(true);
+    setParamsError("");
+    try {
+      const r = await api.params(mac, port.port, nextRole);
+      if (r.ok) {
+        setParamsData(r.body);
+        setRole(r.body.role);
+      } else {
+        setParamsData(null);
+        setParamsError(r.body?.detail || "erreur");
+      }
+    } finally {
+      setParamsBusy(false);
+    }
+  }
+
+  // Parameters are fetched whenever a different IO-Link port is selected, same
+  // cadence as the cached sensor identity above — never on every render.
+  useEffect(() => {
+    if (!port || !isIoLink || !mac) return;
+    loadParams();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mac, port?.port, isIoLink]);
 
   if (!port) return (
@@ -171,6 +208,55 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
             </div>
           )}
           {identityError && <p className="field-status danger">{identityError}</p>}
+        </div>
+      )}
+
+      {isIoLink && (
+        <div className="field">
+          <span>Paramètres</span>
+
+          {paramsData && paramsData.roles.length > 1 && (
+            <div className="role-switch row2">
+              {paramsData.roles.map((r) => (
+                <button key={r} type="button"
+                  className={r === role ? "btn-primary" : "btn-ghost"}
+                  onClick={() => loadParams(r)} disabled={paramsBusy}>
+                  {r === "maintenance" ? "Maintenance" : r === "specialist" ? "Spécialiste" : r}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {paramsBusy && (
+            <div className="busy-hint">
+              <span className="spinner" aria-hidden="true"></span>
+              Lecture des paramètres…
+            </div>
+          )}
+
+          {paramsData && paramsData.units_loaded === false && (
+            <p className="field-note">Aucune table d'unités installée pour cet IODD.</p>
+          )}
+
+          {paramsData && (
+            <ParamForm menus={paramsData.menus} mac={mac} port={port.port}
+              onSaved={() => loadParams(role)} />
+          )}
+
+          {!paramsData && paramsError === "no_iodd" && (
+            <>
+              <p className="field-note">Aucun IODD pour ce capteur.</p>
+              <IoddManager onChanged={() => loadParams(role)} />
+            </>
+          )}
+
+          {!paramsData && paramsError === "no_identity" && (
+            <p className="field-note">Identité du capteur inconnue. Rafraîchissez l'identité ci-dessus avant de charger les paramètres.</p>
+          )}
+
+          {!paramsData && paramsError && paramsError !== "no_iodd" && paramsError !== "no_identity" && (
+            <p className="field-status danger">{paramsError}</p>
+          )}
         </div>
       )}
 

@@ -389,3 +389,36 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .isdu-panel label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
 .isdu-panel input { width: 100%; margin-top: 4px; }
 .isdu-result { font-size: 12px; margin-top: 10px; line-height: 1.6; }
+
+/* IODD-driven parameter form: menus can nest (submenus), so each level gets a
+   light indent rather than a hard border — the tree should read as one form. */
+.param-form { margin-top: 6px; }
+.param-menu { margin-bottom: 10px; }
+.param-menu .param-menu { margin-left: 14px; padding-left: 10px; border-left: 0.5px solid var(--line); }
+.param-menu-title { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 6px; }
+.param-value { font-size: 14px; }
+/* A dirty field gets a quiet left accent so "what did I just change" stays
+   visible while several parameters are edited before the single save. */
+.field-dirty { position: relative; padding-left: 8px; }
+.field-dirty::before {
+  content: ""; position: absolute; left: 0; top: 2px; bottom: 18px; width: 2px;
+  background: var(--accent); border-radius: 2px;
+}
+
+.role-switch { margin-bottom: 12px; }
+.role-switch button { flex: 1; justify-content: center; }
+
+.iodd-manager { margin-top: 8px; }
+.iodd-manager-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--muted); margin-bottom: 8px;
+}
+.iodd-upload { cursor: pointer; }
+.iodd-list { list-style: none; margin: 0; padding: 0; }
+.iodd-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 0; border-bottom: 0.5px solid var(--line);
+}
+.iodd-row:last-child { border-bottom: none; }
+.iodd-name { font-size: 13px; font-weight: 500; }
+.iodd-meta { font-size: 11px; color: var(--hint); }

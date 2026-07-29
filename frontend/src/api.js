@@ -28,6 +28,13 @@ const realApi = {
   confirmIdentity: (mac, port) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/identity/confirm`),
   readIsdu: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/isdu`, body),
   writeIsdu: (mac, port, body) => put(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/isdu`, body),
+
+  params: (mac, port, role) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/params${role ? `?role=${encodeURIComponent(role)}` : ""}`),
+  writeParams: (mac, port, changes) => put(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/params`, { changes }),
+
+  ioddList: () => j("/api/iodd"),
+  ioddUpload: (file) => j("/api/iodd", { method: "POST", body: file }),
+  ioddDelete: (vendorId, deviceId) => j(`/api/iodd/${vendorId}/${deviceId}`, { method: "DELETE" }),
 };
 
 // Built with VITE_MOCK=1 (the GitHub Pages demo) -> use the in-memory mock backend.

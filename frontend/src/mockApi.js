@@ -22,6 +22,7 @@ const masters = [
 
 const DEVICE_BY_PORT = { 1: "TA2105 température", 2: "PN7070 pression" };
 const portsState = {};  // mac -> { portNum: {name, unit, mode, name_written} }
+const iodds = [];       // in-memory store for the demo IODD manager
 
 const ok = (body) => ({ ok: true, status: 200, body });
 const err = (status, detail) => ({ ok: false, status, body: { detail } });
@@ -135,6 +136,53 @@ export const mockApi = {
   confirmIdentity: async () => err(404, "not_found"),
   readIsdu: async () => err(501, "isdu_unsupported"),
   writeIsdu: async () => err(501, "isdu_unsupported"),
+
+  // Demo IODD store: an in-memory list plus one canned parameter set (PN7070)
+  // returned once at least one IODD has been "uploaded", so the demo build can
+  // show the whole upload -> read -> edit -> save flow without real hardware.
+  params: async (mac, port) => {
+    if (iodds.length === 0) return err(409, "no_iodd");
+    return ok({
+      provider: "local", role: "maintenance", roles: ["maintenance", "specialist"],
+      product_name: "PN7070", units_loaded: true,
+      menus: [{
+        name: "Paramètres", submenus: [], params: [
+          { key: "61:1", name: "SP1", description: "Point de commutation", access: "rw",
+            value: 30.0, unit: "1137", unit_symbol: "bar", minimum: 0, maximum: 100,
+            values: {}, kind: "UIntegerT", error: "" },
+          { key: "61:2", name: "rP1", description: "Point de repos", access: "rw",
+            value: 28.0, unit: "1137", unit_symbol: "bar", minimum: 0, maximum: 100,
+            values: {}, kind: "UIntegerT", error: "" },
+          { key: "60:0", name: "Logique de sortie", description: "", access: "rw",
+            value: 1, unit: "", unit_symbol: "", minimum: null, maximum: null,
+            values: { 0: "NPN", 1: "PNP" }, kind: "UIntegerT", error: "" },
+          { key: "62:0", name: "Numéro de série", description: "", access: "ro",
+            value: "ABC123", unit: "", unit_symbol: "", minimum: null, maximum: null,
+            values: {}, kind: "StringT", error: "" },
+        ],
+      }],
+    });
+  },
+  writeParams: async (mac, port, body) => {
+    const changes = body.changes || {};
+    return ok(Object.keys(changes).map((key) => ({
+      key, name: key, verdict: "written", value: changes[key], detail: "",
+    })));
+  },
+
+  ioddList: async () => ok(iodds),
+  ioddUpload: async () => {
+    const entry = { vendor_id: 310, device_id: 399, product_name: "PN7070",
+      iodd_version: "V1.04", uploaded_at: new Date().toISOString() };
+    iodds.push(entry);
+    return ok(entry);
+  },
+  ioddDelete: async (vendorId, deviceId) => {
+    const i = iodds.findIndex((d) => d.vendor_id === vendorId && d.device_id === deviceId);
+    if (i === -1) return err(404, "not_found");
+    iodds.splice(i, 1);
+    return ok({ ok: true });
+  },
 
   addMasterByIp: async (ip) => {
     if (masters.some((m) => m.ip === ip)) return err(422, "duplicate");
