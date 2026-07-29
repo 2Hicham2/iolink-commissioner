@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 
 const POLL_MS = 1000;
@@ -50,10 +50,15 @@ function ValueRow({ row }) {
 // above the (occasionally touched) parameter form. Polls at a fixed cadence
 // but never against a dead master — 3 consecutive real failures stop the
 // polling and surface the reason instead of retrying silently forever.
-export default function ProcessDataStrip({ mac, port }) {
+export default function ProcessDataStrip({ mac, port, onStatus }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [stopped, setStopped] = useState(false);
+
+  // Held in a ref so a caller passing an inline arrow does not restart polling
+  // on every render.
+  const statusRef = useRef(onStatus);
+  statusRef.current = onStatus;
 
   useEffect(() => {
     setData(null);
@@ -83,14 +88,19 @@ export default function ProcessDataStrip({ mac, port }) {
         failures = 0;
         setError("");
         setData(r.body);
+        statusRef.current?.("");
       } else if (SILENT_DETAILS.has(r.body?.detail)) {
         failures = 0;
         setError("");
         setData(null);
+        // The panel turns these into the right next step — uploading an IODD,
+        // or reading the identity first — so they must not stay swallowed here.
+        statusRef.current?.(r.body.detail);
       } else {
         failures += 1;
         setData(null);
         setError(r.body?.detail || "erreur");
+        statusRef.current?.(r.body?.detail || "erreur");
         if (failures >= FAILURE_LIMIT) {
           setStopped(true);
           if (intervalId) { clearInterval(intervalId); intervalId = null; }

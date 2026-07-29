@@ -4,7 +4,6 @@ import { UNITS, PIN4_MODES, PIN2_MODES } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IsduPanel from "./IsduPanel.jsx";
-import ParamForm from "./ParamForm.jsx";
 import IoddManager from "./IoddManager.jsx";
 import ProcessDataStrip from "./ProcessDataStrip.jsx";
 
@@ -30,10 +29,9 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [identityBusy, setIdentityBusy] = useState(false);
   const [identityError, setIdentityError] = useState("");
 
-  const [paramsData, setParamsData] = useState(null);
-  const [paramsError, setParamsError] = useState("");
-  const [paramsBusy, setParamsBusy] = useState(false);
-  const [role, setRole] = useState("");
+  // Why the process-data strip could not decode, when it could not: the panel
+  // turns that into the next step (upload an IODD, refresh the identity).
+  const [pdStatus, setPdStatus] = useState("");
 
   useEffect(() => {
     setCq(initialCq(port));
@@ -42,9 +40,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setUnit(port?.unit || UNITS[0]);
     setIdentityError("");
     setIdentityRow(null);
-    setParamsData(null);
-    setParamsError("");
-    setRole("");
+    setPdStatus("");
   }, [port]);
 
   const isIoLink = cq === IOLINK;
@@ -61,32 +57,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       if (r.ok) setIdentityRow(r.body.find((row) => row.port === port.port) || null);
     })();
     return () => { cancelled = true; };
-  }, [mac, port?.port, isIoLink]);
-
-  async function loadParams(nextRole) {
-    if (!port || !isIoLink || !mac) return;
-    setParamsBusy(true);
-    setParamsError("");
-    try {
-      const r = await api.params(mac, port.port, nextRole);
-      if (r.ok) {
-        setParamsData(r.body);
-        setRole(r.body.role);
-      } else {
-        setParamsData(null);
-        setParamsError(r.body?.detail || "erreur");
-      }
-    } finally {
-      setParamsBusy(false);
-    }
-  }
-
-  // Parameters are fetched whenever a different IO-Link port is selected, same
-  // cadence as the cached sensor identity above — never on every render.
-  useEffect(() => {
-    if (!port || !isIoLink || !mac) return;
-    loadParams();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mac, port?.port, isIoLink]);
 
   if (!port) return (
@@ -212,59 +182,35 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         </div>
       )}
 
-      {isIoLink && <ProcessDataStrip mac={mac} port={port.port} />}
-
+      {/* The IODD exists here to give the sensor's READING a meaning. Editing
+          the sensor's settings is the vendor's own tool's job, so the parameter
+          form was removed; `git log` has it if that judgement changes. */}
       {isIoLink && (
         <div className="field">
-          <span>Paramètres</span>
+          <span>Mesure</span>
 
-          {paramsData && paramsData.roles.length > 1 && (
-            <div className="role-switch row2">
-              {paramsData.roles.map((r) => (
-                <button key={r} type="button"
-                  className={r === role ? "btn-primary" : "btn-ghost"}
-                  onClick={() => loadParams(r)} disabled={paramsBusy}>
-                  {r === "maintenance" ? "Maintenance" : r === "specialist" ? "Spécialiste" : r}
-                </button>
-              ))}
-            </div>
-          )}
+          <ProcessDataStrip mac={mac} port={port.port} onStatus={setPdStatus} />
 
-          {paramsBusy && (
-            <div className="busy-hint">
-              <span className="spinner" aria-hidden="true"></span>
-              Lecture des paramètres…
-            </div>
-          )}
-
-          {/* units_loaded false no longer means "no unit at all": bar, MPa and
-              psi are derived from the IODD's own gradients. Saying nothing is
-              installed while the form displays "bar" contradicts itself. */}
-          {paramsData && paramsData.units_loaded === false && (
-            <p className="field-note">
-              Table d'unités incomplète : seules bar, MPa et psi sont reconnues.
-              Les autres valeurs s'affichent sans unité.
-            </p>
-          )}
-
-          {paramsData && (
-            <ParamForm menus={paramsData.menus} mac={mac} port={port.port}
-              onSaved={() => loadParams(role)} />
-          )}
-
-          {!paramsData && paramsError === "no_iodd" && (
+          {pdStatus === "no_iodd" && (
             <>
-              <p className="field-note">Aucun IODD pour ce capteur.</p>
-              <IoddManager onChanged={() => loadParams(role)} />
+              <p className="field-note">
+                Aucun IODD pour ce capteur. Sans lui, ses valeurs ne peuvent pas
+                être interprétées.
+              </p>
+              <IoddManager onChanged={() => setPdStatus("")} />
             </>
           )}
 
-          {!paramsData && paramsError === "no_identity" && (
-            <p className="field-note">Identité du capteur inconnue. Rafraîchissez l'identité ci-dessus avant de charger les paramètres.</p>
+          {pdStatus === "no_identity" && (
+            <p className="field-note">Identité du capteur inconnue. Rafraîchissez l'identité ci-dessus.</p>
           )}
 
-          {!paramsData && paramsError && paramsError !== "no_iodd" && paramsError !== "no_identity" && (
-            <p className="field-status danger">{paramsError}</p>
+          {pdStatus === "no_device" && (
+            <p className="field-note">Aucun appareil connecté sur ce port.</p>
+          )}
+
+          {pdStatus === "pdin_unsupported" && (
+            <p className="field-note">Ce maître ne fournit pas les données process.</p>
           )}
         </div>
       )}

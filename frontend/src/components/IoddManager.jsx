@@ -3,7 +3,7 @@ import { Upload, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 
 // Lists stored IODDs and lets an engineer add/remove them. Deliberately kept
-// separate from ParamForm — uploading an IODD is a rare, master-wide action,
+// separate from the port panel — uploading an IODD is a rare, master-wide action,
 // not something tied to a single port's edit flow.
 export default function IoddManager({ onChanged }) {
   const [iodds, setIodds] = useState([]);
