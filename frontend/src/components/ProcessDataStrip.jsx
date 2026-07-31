@@ -50,7 +50,16 @@ function ValueRow({ row }) {
 // above the (occasionally touched) parameter form. Polls at a fixed cadence
 // but never against a dead master — 3 consecutive real failures stop the
 // polling and surface the reason instead of retrying silently forever.
-export default function ProcessDataStrip({ mac, port, onStatus }) {
+// The unit the sensor is actually reading in, taken from the first numeric row
+// that has one. The IODD is the authority on this — it beats any label a human
+// picked, and it follows the device if somebody switches bar to psi.
+function decodedUnit(body) {
+  const row = (body?.values || []).find(
+    (r) => r.kind !== "BooleanT" && r.unit_symbol);
+  return row ? row.unit_symbol : "";
+}
+
+export default function ProcessDataStrip({ mac, port, onStatus, onUnit }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [stopped, setStopped] = useState(false);
@@ -59,6 +68,8 @@ export default function ProcessDataStrip({ mac, port, onStatus }) {
   // on every render.
   const statusRef = useRef(onStatus);
   statusRef.current = onStatus;
+  const unitRef = useRef(onUnit);
+  unitRef.current = onUnit;
 
   useEffect(() => {
     setData(null);
@@ -89,10 +100,13 @@ export default function ProcessDataStrip({ mac, port, onStatus }) {
         setError("");
         setData(r.body);
         statusRef.current?.("");
+        unitRef.current?.(decodedUnit(r.body));
       } else if (SILENT_DETAILS.has(r.body?.detail)) {
         failures = 0;
         setError("");
         setData(null);
+        // No reading means no authoritative unit; the manual label takes over.
+        unitRef.current?.("");
         // The panel turns these into the right next step — uploading an IODD,
         // or reading the identity first — so they must not stay swallowed here.
         statusRef.current?.(r.body.detail);
@@ -101,6 +115,7 @@ export default function ProcessDataStrip({ mac, port, onStatus }) {
         setData(null);
         setError(r.body?.detail || "erreur");
         statusRef.current?.(r.body?.detail || "erreur");
+        unitRef.current?.("");
         if (failures >= FAILURE_LIMIT) {
           setStopped(true);
           if (intervalId) { clearInterval(intervalId); intervalId = null; }

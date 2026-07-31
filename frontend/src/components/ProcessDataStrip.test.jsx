@@ -76,3 +76,54 @@ describe("ProcessDataStrip", () => {
     expect(api.processData).not.toHaveBeenCalled();
   });
 });
+
+
+// The IODD is the authority on the unit: it beats a hand-picked label and it
+// follows the device if somebody switches the sensor from bar to psi.
+describe("reporting the decoded unit", () => {
+  const settle = () => act(async () => { await Promise.resolve(); });
+
+  it("reports the unit of the numeric reading", async () => {
+    api.processData.mockResolvedValue(ok([
+      { key: "pd:1", name: "Pression", value: 3, kind: "IntegerT",
+        unit_symbol: "bar", display_format: "Dec.0", values: {}, error: "" },
+    ]));
+    const onUnit = vi.fn();
+    render(<ProcessDataStrip mac="aa" port={2} onUnit={onUnit} />);
+    await settle();
+    expect(onUnit).toHaveBeenCalledWith("bar");
+  });
+
+  it("ignores boolean rows when looking for the unit", async () => {
+    api.processData.mockResolvedValue(ok([
+      { key: "pd:2", name: "OUT1", value: true, kind: "BooleanT",
+        unit_symbol: "", values: { true: "actif" }, error: "" },
+      { key: "pd:1", name: "Pression", value: 3, kind: "IntegerT",
+        unit_symbol: "psi", display_format: "Dec.0", values: {}, error: "" },
+    ]));
+    const onUnit = vi.fn();
+    render(<ProcessDataStrip mac="aa" port={2} onUnit={onUnit} />);
+    await settle();
+    expect(onUnit).toHaveBeenCalledWith("psi");
+  });
+
+  it("reports no unit when the port cannot be decoded", async () => {
+    api.processData.mockResolvedValue(err("no_iodd"));
+    const onUnit = vi.fn();
+    render(<ProcessDataStrip mac="aa" port={2} onUnit={onUnit} />);
+    await settle();
+    expect(onUnit).toHaveBeenCalledWith("");
+  });
+
+  it("reports no unit when the table cannot name the code", async () => {
+    // Never fall back to the raw code: "335 1137" reads as two numbers.
+    api.processData.mockResolvedValue(ok([
+      { key: "pd:1", name: "X", value: 3, kind: "IntegerT", unit: "9999",
+        unit_symbol: "", display_format: "", values: {}, error: "" },
+    ]));
+    const onUnit = vi.fn();
+    render(<ProcessDataStrip mac="aa" port={2} onUnit={onUnit} />);
+    await settle();
+    expect(onUnit).toHaveBeenCalledWith("");
+  });
+});

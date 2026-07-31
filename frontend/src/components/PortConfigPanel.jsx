@@ -31,6 +31,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // Why the process-data strip could not decode, when it could not: the panel
   // turns that into the next step (upload an IODD, refresh the identity).
   const [pdStatus, setPdStatus] = useState("");
+  // The unit the IODD says the sensor reads in, "" when there is no IODD.
+  const [ioddUnit, setIoddUnit] = useState("");
 
   useEffect(() => {
     setCq(initialCq(port));
@@ -40,6 +42,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setIdentityError("");
     setIdentityRow(null);
     setPdStatus("");
+    setIoddUnit("");
   }, [port]);
 
   const isIoLink = cq === IOLINK;
@@ -71,7 +74,10 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   async function save() {
     setBusy(true);
     try {
-      await onSave(port.port, { name, unit, mode: cq, pin2: isIoLink ? IOLINK : iq });
+      // Store what the IODD says when it says anything, so the saved label can
+      // never disagree with the value on screen.
+      await onSave(port.port, { name, unit: ioddUnit || unit, mode: cq,
+                                pin2: isIoLink ? IOLINK : iq });
     } finally {
       setBusy(false);
     }
@@ -144,14 +150,30 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
       {isIoLink && (
         <>
-          <label className="field field-unit">
-            <span>Unité</span>
-            <select value={unit} onChange={(e) => setUnit(e.target.value)}>
-              {UNITS.map((u) => <option key={u}>{u}</option>)}
-            </select>
-          </label>
-          {!caps.can_write_unit && (
-            <p className="field-note">L'unité est stockée comme étiquette (non écrite sur l'appareil pour cette marque).</p>
+          {/* When the IODD states the unit, that wins. A hand-picked label can
+              contradict the reading shown right below it, and it goes stale the
+              moment somebody switches the sensor from bar to psi — the device
+              follows, a stored label does not. */}
+          {ioddUnit ? (
+            <div className="field field-unit">
+              <span>Unité</span>
+              <div className="unit-locked">
+                <strong>{ioddUnit}</strong>
+                <span className="field-note">d'après l'IODD du capteur</span>
+              </div>
+            </div>
+          ) : (
+            <>
+              <label className="field field-unit">
+                <span>Unité</span>
+                <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+                  {UNITS.map((u) => <option key={u}>{u}</option>)}
+                </select>
+              </label>
+              {!caps.can_write_unit && (
+                <p className="field-note">L'unité est stockée comme étiquette (non écrite sur l'appareil pour cette marque).</p>
+              )}
+            </>
           )}
         </>
       )}
@@ -188,7 +210,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         <div className="field">
           <span>Mesure</span>
 
-          <ProcessDataStrip mac={mac} port={port.port} onStatus={setPdStatus} />
+          <ProcessDataStrip mac={mac} port={port.port} onStatus={setPdStatus}
+            onUnit={setIoddUnit} />
 
           {pdStatus === "no_iodd" && (
             <p className="field-note">
