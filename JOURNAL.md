@@ -21,6 +21,33 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-31 — S3b follow-through: unit codes, and the port panel cut back to what earns its place
+
+Continues the 2026-07-29 S3b entry below. Ten commits, all on `feat/remote-io-ifm-support`, **still not pushed**.
+
+**Unit symbols without the missing standards file.** `IODD-StandardDefinitions*.xml` still ships in no package and IODDfinder's downloads are 401-gated, so `unit_symbol` was always `""`. Three codes are now DERIVED rather than guessed: the PN7070 presents the same 14 bits through three menus with gradients 1, 0.1 and 14.504 relative to the stored value, and since 1 bar = 0.1 MPa and 14.5038 psi exactly, those factors identify **1132 MPa** and **1141 psi** uniquely, which fixes **1137 bar**. The arithmetic forces the mapping, so it does not breach the never-guess rule in `units.py`. Table stays three entries; `loaded` still reports **False**, because three codes is not a unit table and claiming otherwise would hide the missing document. Nothing may be added there that cannot be derived the same way.
+
+**Hicham removed the parameter form and the expert ISDU panel from the UI.** His reasoning, and it holds: editing a sensor's switch points is the vendor tool's job (ifm moneo / LR Device) and nothing in this app depends on it. Both components and their tests are deleted; `git log` has them. **The backends stay** — `read_process_data` shares `iolink/iodd/params.py`, and `read_isdu` is what resolves sensor identity AND reads the IODD condition variables, so removing either would break the reading. The unused endpoints are harmless without a caller.
+
+**Three UI defects found by Hicham while looking at it, all real:**
+
+1. *The IODD upload was unreachable once an IODD existed.* It had been nested inside the "no IODD for this sensor" branch, so it vanished the moment one was installed — no adding a file ahead of the sensor arriving, no replacing one after a firmware update. Now a `Fichiers IODD` disclosure that is always present, open by default only when one is missing. **This was nearly deleted outright with the parameter block; it is the whole point of the feature.**
+2. *Deleting an IODD gave no idea what it would cost.* One IODD serves every sensor of a model, so a delete is never local to one port. `GET /api/iodd` now carries `used_by_ports` / `used_by_masters` from a SQL group-by over the live inventory (`Inventory.count_ports_by_device`), and the confirm line spends it: *"Utilisé par 3 ports sur 2 maîtres. Leurs valeurs ne seront plus interprétées."* Zero is stated explicitly — "used by nothing" is the reassurance that makes a delete safe, and silence reads the same as an unknown.
+3. *Two unrelated things both said "bar".* The `Unité` dropdown is a hand-picked label stored in SQLite and never written to an ifm device; the unit beside the reading is decoded from the IODD's `unitCode`. Nothing kept them in agreement, so a port could be labelled °C while displaying `335 bar` directly beneath it. Worse, a stored label goes stale silently: the PN7070 keeps its unit at **index 551 (0 MPa, 1 bar, 2 psi)**, so switching the sensor to psi moves the reading and not the label. When the IODD supplies a unit it is now shown, locked, and saved; the manual picker remains for ports with no other source (DI/DO, or an IO-Link sensor with no IODD).
+
+**Also fixed:** the `units_loaded === false` notice announced "no unit table installed" while the form displayed `bar`, and a singular delete count read *"1 port. Leurs valeurs"* — wrong French agreement.
+
+**Verified live in the demo, not just in tests:** locked `bar` on X02 with the dropdown gone, the full dropdown still on X01, `Enregistrer` storing `unit='bar'` for port 2 and `'°C'` for port 1, the delete confirmation and `Annuler` leaving the IODD listed, and the strip polling throughout. No console errors.
+
+**Tests: 366 backend passed / 2 skipped, 47 frontend passed.**
+
+**Housekeeping:** the S3b spec and plan were first written to `C:/Users/Administrateur/docs/superpowers/` (the path CLAUDE.md names) but every recent project spec lives in the **repo** at `docs/superpowers/`, which is what the other account can actually see. Both are now copied into the repo. **CLAUDE.md's spec path is stale and should be corrected to the repo path.**
+
+**Next:** the SIGMA edge gateway (`docs/superpowers/specs/2026-07-28-sigma-edge-gateway-design.md`), whose dependency on decoded process data is now cleared.
+
+**Still pending:** no real IO-Link sensor, so S1/S2/S3/S3b remain unverified against hardware. `IODD-StandardDefinitions1.1.xml` still absent for units beyond the three derived pressure codes. **`git push -u origin feat/remote-io-ifm-support` — Hicham must run it.**
+
+
 ### 2026-07-29 (latest) — S3b: the app now decodes what the sensor MEASURES, not just its settings
 
 **Scope correction, prompted by Hicham.** S3 built parameter editing (a sensor's *settings*). What he actually wanted from IODD support was value translation — "the app reads the IODD file and translates the values coming from that sensor." Those are the two different halves of an IODD, and only the settings half existed. This session built the other half.
