@@ -256,3 +256,29 @@ def test_process_data_on_a_master_without_pdin_support_is_501(iodd_client):
     r = client.get(f"/api/masters/{MAC}/ports/1/process-data")
     assert r.status_code == 501
     assert r.json()["detail"] == "pdin_unsupported"
+
+
+# --- usage count -------------------------------------------------------------
+#
+# One IODD serves every sensor of a model, so deleting it takes the reading away
+# from all of them at once. The list says how many, so the confirmation can too.
+
+def test_the_listing_says_how_many_ports_use_each_iodd(iodd_client):
+    client, _ = iodd_client
+    client.post("/api/iodd", content=_zip())
+    entry = client.get("/api/iodd").json()[0]
+    assert entry["used_by_ports"] >= 1
+    assert entry["used_by_masters"] >= 1
+
+
+def test_an_iodd_no_port_resolves_to_reports_zero(iodd_client):
+    """An IODD uploaded ahead of the sensor arriving is used by nothing yet;
+    saying so is what makes deleting it obviously safe."""
+    client, _ = iodd_client
+    other = MINIMAL.replace(b'vendorId="310" deviceId="399"',
+                            b'vendorId="999" deviceId="888"')
+    client.post("/api/iodd", content=_zip(other))
+    entry = next(e for e in client.get("/api/iodd").json()
+                 if e["vendor_id"] == 999)
+    assert entry["used_by_ports"] == 0
+    assert entry["used_by_masters"] == 0

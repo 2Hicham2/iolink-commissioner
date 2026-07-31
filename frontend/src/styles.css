@@ -383,6 +383,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   margin-top: 6px; padding-top: 14px; border-top: 0.5px solid var(--line);
   font-size: 13px;
 }
+.iodd-confirm { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.iodd-confirm .field-note { text-align: right; margin: 0; }
 .iodd-details summary { cursor: pointer; font-weight: 500; color: var(--muted); }
 .iodd-details[open] summary { margin-bottom: 10px; }
 .isdu-warning { font-size: 11px; color: var(--warn); margin: 0 0 12px; line-height: 1.5; }

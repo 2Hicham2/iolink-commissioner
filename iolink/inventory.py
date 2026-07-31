@@ -140,6 +140,20 @@ class Inventory:
         self.upsert(m)
         return m
 
+    def count_ports_by_device(self) -> dict:
+        """(vendor_id, device_id) -> (port count, master count).
+
+        One IODD serves every sensor of a model, so deleting it affects all of
+        them at once. This is what lets the UI say how much before it asks.
+        """
+        rows = self._conn.execute(
+            'SELECT "vendor_id", "device_id", COUNT(*) AS ports,'
+            ' COUNT(DISTINCT "master_mac") AS masters FROM ports'
+            ' WHERE "vendor_id" IS NOT NULL AND "device_id" IS NOT NULL'
+            ' GROUP BY "vendor_id", "device_id"').fetchall()
+        return {(int(r["vendor_id"]), int(r["device_id"])):
+                (int(r["ports"]), int(r["masters"])) for r in rows}
+
     def distinct_locations(self) -> dict:
         lines = [r[0] for r in self._conn.execute(
             'SELECT DISTINCT "line" FROM masters WHERE "line" != \'\' ORDER BY "line"')]

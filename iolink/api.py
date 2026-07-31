@@ -273,7 +273,17 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.get("/api/iodd")
     def list_iodd():
-        return iodd_store.list()
+        # Each entry carries how many ports currently resolve to it. Deleting an
+        # IODD takes the reading away from every sensor of that model at once,
+        # and a confirmation that cannot say how many is not a real confirmation.
+        usage = inv.count_ports_by_device()
+        out = []
+        for entry in iodd_store.list():
+            ports, masters = usage.get(
+                (entry.get("vendor_id"), entry.get("device_id")), (0, 0))
+            out.append({**entry, "used_by_ports": ports,
+                        "used_by_masters": masters})
+        return out
 
     @app.delete("/api/iodd/{vendor_id}/{device_id}")
     def delete_iodd(vendor_id: int, device_id: int):

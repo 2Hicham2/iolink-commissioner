@@ -5,6 +5,19 @@ import { api } from "../api.js";
 // Lists stored IODDs and lets an engineer add/remove them. Deliberately kept
 // separate from the port panel — uploading an IODD is a rare, master-wide action,
 // not something tied to a single port's edit flow.
+// What deleting this IODD would cost, in plain terms. Zero is worth stating
+// explicitly: "used by nothing" is the reassurance that makes the delete safe,
+// and silence would read the same as an unknown.
+function usageText(d) {
+  const ports = d.used_by_ports || 0;
+  if (ports === 0) return "Utilisé par aucun port. Suppression sans effet.";
+  const masters = d.used_by_masters || 0;
+  const where = masters > 1 ? ` sur ${masters} maîtres` : "";
+  return ports === 1
+    ? `Utilisé par 1 port${where}. Sa valeur ne sera plus interprétée.`
+    : `Utilisé par ${ports} ports${where}. Leurs valeurs ne seront plus interprétées.`;
+}
+
 export default function IoddManager({ onChanged }) {
   const [iodds, setIodds] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -73,11 +86,16 @@ export default function IoddManager({ onChanged }) {
                   </div>
                 </div>
                 {confirmDelete === `${d.vendor_id}-${d.device_id}` ? (
-                  <span className="row2">
-                    <button type="button" className="btn-ghost"
-                      onClick={() => del(d.vendor_id, d.device_id)}>Confirmer</button>
-                    <button type="button" className="btn-ghost"
-                      onClick={() => setConfirmDelete(null)}>Annuler</button>
+                  <span className="iodd-confirm">
+                    {/* One IODD serves every sensor of a model. A confirmation
+                        that cannot say how many is not really a confirmation. */}
+                    <span className="field-note">{usageText(d)}</span>
+                    <span className="row2">
+                      <button type="button" className="btn-ghost"
+                        onClick={() => del(d.vendor_id, d.device_id)}>Confirmer</button>
+                      <button type="button" className="btn-ghost"
+                        onClick={() => setConfirmDelete(null)}>Annuler</button>
+                    </span>
                   </span>
                 ) : (
                   <button type="button" className="btn-ghost"
