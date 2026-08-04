@@ -21,6 +21,31 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-04 — LIVE-VALIDATED: InfluxDB telemetry + SIGMA forwarding end-to-end
+
+First live validation of the telemetry pipeline against the real InfluxDB and the real SIGMA account. **It works end to end.**
+
+**InfluxDB setup:** Hicham already had **InfluxDB OSS v2.9.1** installed at `C:\Program Files\InfluxData\` with existing data (org `sigma_org`, 33 MB). Do NOT wipe it. (winget also installed a 2.7.12 which is OLDER and refuses to start against v2.9.1 data — ignore/uninstall it; always start the Program Files v2.9.1 `influxd.exe`.) Server must be running for telemetry. Config `secrets/influx.json` (git-ignored) = url `http://localhost:8086`, org `sigma_org`, bucket **`sigmatest`** (NOTE: the bucket field must be the NAME, not the ID — the write API accepts an ID but the Flux read needs the name; this bit us once). Token via the InfluxDB UI at localhost:8086.
+
+**Live round-trip proven:** write a point → read it back via Flux. Both the v2 write API and the Flux/annotated-CSV read path work against real InfluxDB.
+
+**SIGMA — TWO real findings from live testing:**
+1. **Envelope bug fixed (commit 0736901).** The real API wraps every reply in `{success, message, data, errors}`, and lists are nested a second level under `data.items` — not the bare list the client assumed, so `machines()`/`signals()` came back empty. Worse, SIGMA can return **HTTP 200 with `success:false`**; trusting the status line alone would let the forwarder advance its watermark past a REJECTED value = silent loss. `_call` now treats the `success` flag as the verdict. Regression tests added.
+2. **The "Autre" mislabelling is confirmed and FIXED.** All 28 of Hicham's existing SIGMA signals have **`type: None`** — the cause of the long-standing "Autre"/"signal" label. Our code always sends `type:"telemetry"`; the test signal we created came back with **`type:"telemetry"` stored**, not None. So creating signals through this app should label them correctly.
+
+**End-to-end forwarder test (option B — dedicated test signal):**
+- Created a PERMANENT test signal in SIGMA (signals can't be deleted): **id 65**, machineId 40 (PET-01), iotNumber `IOLINK-COMMISSIONER-TEST`, port X02, name "TEST telemetry (IO-Link commissioner)", unit bar, type telemetry.
+- Seeded points into InfluxDB tagged signal_id 65 → ran `Forwarder.forward_once()` → values landed in SIGMA (read back via `GET /api/monitoring/signal-values?signalId=65`, correct values + recordedAt).
+- **Idempotency confirmed:** second run forwarded 0. Watermark advances only on SIGMA acceptance.
+- **Backlog gauge works:** 5→0 and 55→0.
+
+**SIGMA CAP — MEASURED:** ~**5.3 values/sec** sustained (one POST per value, ~190 ms cloud round-trip). Verdict: the one-value-per-request ceiling is NOT a problem at normal rates (28 signals at 1/10s ≈ 2.8/s < 5.3). It only bites for sub-second live × many signals TO SIGMA. Design holds: InfluxDB is live (Grafana), SIGMA is paced at ~5/s, backlog gauge flags any overrun, nothing lost (buffers in InfluxDB). This answers spec open-question — do not over-engineer the pace; it's fine.
+
+**Tests: 447 backend passed / 2 skipped** (test-isolation fix a5ef9d9: the now-present real secrets files made the "unconfigured" API tests see config; monkeypatch load_config→None).
+
+**Still NOT done:** the SIGMA P1 publisher (Tasks 3–5 of the sigma-gateway plan — the publish-to-SIGMA UI + dedupe/drift) is still unbuilt; today's forwarding used a hand-created signal, not the publisher. No real IO-Link SENSOR yet, so the collector's live read path is unproven on hardware (only the InfluxDB→SIGMA half is live-proven). `git push -u origin feat/remote-io-ifm-support` still pending — Hicham runs it.
+
+
 ### 2026-07-31 (later) — InfluxDB telemetry pipeline built (gateway P2 reshaped around InfluxDB)
 
 Decision with Hicham: the client uses **InfluxDB**. Reshaped the gateway's P2 telemetry around it and BUILT it end to end (unit layer). Spec `docs/superpowers/specs/2026-07-31-influxdb-telemetry-design.md`, plan `docs/superpowers/plans/2026-07-31-influxdb-telemetry.md`.
