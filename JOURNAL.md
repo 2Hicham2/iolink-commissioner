@@ -21,6 +21,31 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-07-31 (later) — InfluxDB telemetry pipeline built (gateway P2 reshaped around InfluxDB)
+
+Decision with Hicham: the client uses **InfluxDB**. Reshaped the gateway's P2 telemetry around it and BUILT it end to end (unit layer). Spec `docs/superpowers/specs/2026-07-31-influxdb-telemetry-design.md`, plan `docs/superpowers/plans/2026-07-31-influxdb-telemetry.md`.
+
+**Architecture (Approach A, agreed):** InfluxDB + SQLite, both LOCAL on the edge box, each for what it's good at.
+- **InfluxDB** = the values over time. Local → always reachable → it IS the store-and-forward buffer. This DELETED the old SQLite queue + rate-cap + retention-cap from the P2 spec.
+- **SQLite** = config (inventory, ports, port→signalId registry, IODDs, machineId). Relational lookup, not time-series.
+- **SIGMA** has its own cloud DB; the edge only pushes signals via API. SIGMA values are **forwarded from InfluxDB**, not queued.
+- App writes to a LOCAL InfluxDB only; central-vs-local (undecided) is an InfluxDB replication / deployment concern, kept out of app code.
+
+**Collector runs LIVE** (Hicham: "read in live time"), not on a 10s interval. Live is real only to InfluxDB (Grafana renders near-real-time); SIGMA stays paced because its API is one-value-per-request — the forwarder drains InfluxDB at a sustainable rate so nothing is lost, it only lags. Interval is a per-master floor, default 0.
+
+**Built, all in `iolink/gateway/`:**
+- `influx_client.py` — v2 write (line protocol) + read (Flux query, annotated-CSV parse). Token scrubbed from every message; empty tag omitted (a digital channel's blank unit would be malformed line protocol); inert without `secrets/influx.json`.
+- `collector.py` — polls each readable port, writes one point per reading. Analog reuses the SAME decode as the Mesure strip (`ParamService.read_process_data`) so a PN7070 lands as 3.0 bar not raw 300; remote-IO channel → digital 0/1, no unit. `iot_503` empty port SKIPPED (never a fake zero). App sets the timestamp (device clocks drift). One bad port never stops the sweep. Writes ONLY to InfluxDB.
+- `forwarder.py` — drains signalled points to SIGMA one at a time, per-signal watermark in SQLite (`sigma_forward`) advanced ONLY on a value SIGMA accepted → nothing lost, nothing double-sent, survives crash/outage. **Fixed a stall bug:** reading from ts 0 each run would re-fetch a full batch of already-forwarded points and never reach new ones; now starts at `min_forwarded_upto()` across published signals (a never-forwarded signal counts as 0 so its backlog isn't skipped). `backlog()` exposes SIGMA lag — the gauge the live test watches to MEASURE whether the one-value-per-request cap is a real problem (Hicham's call: test it, don't assume).
+- `telemetry.py` + `api.py` wiring — `GET /api/telemetry/status`; collector/forwarder run as daemon threads on startup, each half off if its config is absent. `last_error` only ever holds a short status code, never a detail, so no token can reach the endpoint.
+
+**Tests: 444 backend passed / 2 skipped** (+56 this session across influx client, collector, forwarder, watermark, telemetry API). Demo boots clean with telemetry inert (no secrets).
+
+**BLOCKED on Hicham — live validation (plan Task 5):** needs `secrets/influx.json` (url/token/org/bucket) + `secrets/sigma.json`, both git-ignored, created by Hicham (never asked for in chat). Then: collector into real local InfluxDB against AL1590/AL4042; forwarder into real SIGMA; **the SIGMA-cap test** (run at real signal count, watch `backlog` — flat = fine, climbing = capped, record the sustainable rate); pull-the-link resilience test.
+
+**Still pending / unchanged:** SIGMA P1 connector (client + registry built earlier this session, publisher/API/UI Tasks 3–5 NOT built — deferred in favour of telemetry); no real IO-Link sensor so all of S1/S2/S3/S3b + telemetry unverified on hardware; `git push -u origin feat/remote-io-ifm-support` — Hicham must run it.
+
+
 ### 2026-07-31 — S3b follow-through: unit codes, and the port panel cut back to what earns its place
 
 Continues the 2026-07-29 S3b entry below. Ten commits, all on `feat/remote-io-ifm-support`, **still not pushed**.
