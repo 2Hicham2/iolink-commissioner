@@ -12,6 +12,9 @@ from iolink.iodd.provider import LocalProvider
 from iolink.iodd.store import IoddStore, IoddStoreError
 from iolink.iodd.units import UnitTable
 from iolink.isdu_service import IsduError, IsduService
+from iolink.gateway import influx_client, sigma_client
+from iolink.gateway.registry import SigmaRegistry
+from iolink.gateway.telemetry import TelemetryService
 from iolink.ports import PortService, PortError
 from iolink.services import (AddByIpError, AddByIpService, DiscoveryService,
                              IpService, IpWriteError)
@@ -105,6 +108,28 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
                              drivers=add_drivers if add_drivers is not None
                              else [IfmIoDriver()])
     extra_scans = extra_scans or []
+
+    # Telemetry (InfluxDB + SIGMA forwarding). Both configs are optional: an
+    # absent secrets file leaves that half inert, and commissioning is
+    # unaffected. Built here so it shares the inventory and driver lookup.
+    _influx_cfg = influx_client.load_config()
+    _sigma_cfg = sigma_client.load_config()
+    telemetry = TelemetryService(
+        inv, SigmaRegistry(db_path), driver_lookup, param_svc,
+        influx=influx_client.InfluxClient(_influx_cfg) if _influx_cfg else None,
+        sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None)
+
+    @app.on_event("startup")
+    def _start_telemetry():
+        telemetry.run_live()
+
+    @app.on_event("shutdown")
+    def _stop_telemetry():
+        telemetry.stop()
+
+    @app.get("/api/telemetry/status")
+    def telemetry_status():
+        return telemetry.status()
 
     @app.get("/api/config")
     def config():

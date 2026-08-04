@@ -1,0 +1,104 @@
+"""Telemetry status endpoint + wiring.
+
+No secrets files exist in the test environment, so telemetry is inert — which is
+exactly the state to pin: the endpoint answers, reports unconfigured, and never
+carries a credential.
+"""
+import pytest
+from fastapi.testclient import TestClient
+
+from iolink.api import create_app
+from iolink.gateway.telemetry import TelemetryService
+from iolink.models import RawDevice
+
+
+class FakeDriver:
+    def identify_all(self):
+        return []
+
+    def set_ip(self, *a, **k):
+        pass
+
+    def blink(self, mac):
+        pass
+
+
+@pytest.fixture
+def client(tmp_path):
+    app = create_app(FakeDriver(), db_path=str(tmp_path / "t.db"),
+                     edge_subnet="192.168.1.0/24",
+                     driver_lookup=lambda n, ip=None: FakeDriver())
+    return TestClient(app)
+
+
+def test_status_without_config_reports_unconfigured(client):
+    r = client.get("/api/telemetry/status")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["influx_configured"] is False
+    assert body["sigma_configured"] is False
+
+
+def test_status_omits_backlog_when_forwarding_is_off(client):
+    # No forwarder without both configs, so no backlog gauge to report.
+    assert "backlog" not in client.get("/api/telemetry/status").json()
+
+
+def test_status_never_leaks_a_token(client):
+    assert "token" not in client.get("/api/telemetry/status").text.lower()
+
+
+# --- the service, wired with fakes ------------------------------------------
+
+class FakeCollectorInflux:
+    def write(self, points):
+        pass
+
+
+class OneMasterInv:
+    def __init__(self, macs):
+        self._macs = macs
+
+    def list_masters(self):
+        return [type("M", (), {"mac": m})() for m in self._macs]
+
+
+def test_collect_all_is_off_without_influx():
+    svc = TelemetryService(OneMasterInv(["aa"]), None, None, None)
+    assert svc.collect_all_once() == 0
+    assert svc.influx_configured is False
+
+
+def test_a_failing_master_does_not_stop_the_sweep(monkeypatch):
+    inv = OneMasterInv(["aa", "bb"])
+    svc = TelemetryService(inv, None, None, None, influx=FakeCollectorInflux())
+
+    calls = []
+
+    class C:
+        def collect_once(self, mac):
+            calls.append(mac)
+            if mac == "aa":
+                raise RuntimeError("boom")
+            return 3
+
+    svc._collector = C()
+    assert svc.collect_all_once() == 3      # bb still collected
+    assert calls == ["aa", "bb"]
+    assert svc.status()["last_error"] == "RuntimeError"
+
+
+def test_forward_once_reports_a_scrubbed_status_on_failure():
+    svc = TelemetryService(OneMasterInv([]), None, None, None,
+                           influx=object(), sigma=object())
+
+    class F:
+        def forward_once(self):
+            from iolink.gateway.sigma_client import SigmaError
+            raise SigmaError("unreachable", "secret token abc")
+
+    svc._forwarder = F()
+    assert svc.forward_once() == 0
+    # the detail carried a credential; only the short status is kept
+    assert svc._last_error == "unreachable"
+    assert "abc" not in svc._last_error
