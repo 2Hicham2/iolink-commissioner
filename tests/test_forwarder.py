@@ -154,3 +154,82 @@ def test_backlog_reports_unforwarded_count(fwd):
     assert fwd.forwarder.backlog() == 2
     fwd.forward_once()
     assert fwd.forwarder.backlog() == 0
+
+
+# --- concurrency (across signals, still watermark-safe) ----------------------
+
+class CountingSigma:
+    """Thread-safe recorder that can be told to fail specific signals."""
+    def __init__(self):
+        import threading
+        self.sent = []
+        self.fail_signals = set()
+        self._lock = threading.Lock()
+
+    def send_value(self, payload):
+        if payload["signalId"] in self.fail_signals:
+            raise SigmaError("unreachable")
+        with self._lock:
+            self.sent.append(payload)
+        return {"ok": True}
+
+
+def _cfwd(tmp_path, concurrency, n_signals):
+    from iolink.gateway.forwarder import Forwarder
+    f = Fwd.__new__(Fwd)
+    f.influx = FakeSource()
+    f.sigma = CountingSigma()
+    f.registry = SigmaRegistry(str(tmp_path / "c.db"))
+    for sid in range(1, n_signals + 1):
+        f.registry.upsert(SigmaSignal(master_mac="aa", port=f"X{sid:02d}",
+            signal_id=sid, published_name="n", published_unit="bar",
+            machine_id=7, published_at="t"))
+    f.forwarder = Forwarder(f.influx, f.sigma, f.registry, max_batch=10000,
+                            concurrency=concurrency)
+    return f
+
+
+def test_concurrency_delivers_every_value_exactly_once(tmp_path):
+    f = _cfwd(tmp_path, concurrency=4, n_signals=20)
+    for sid in range(1, 21):
+        for t in range(1, 11):
+            f.influx.add(signal_id=sid, value=float(t), time_ns=t*1_000_000_000)
+    sent = f.forwarder.forward_once()
+    assert sent == 200
+    assert len(f.sigma.sent) == 200
+    # every (signal, time) pair exactly once — no dup, no loss
+    pairs = {(c["signalId"], c["recordedAt"]) for c in f.sigma.sent}
+    assert len(pairs) == 200
+    assert f.forwarder.backlog() == 0
+
+
+def test_each_signal_advances_in_time_order_under_concurrency(tmp_path):
+    f = _cfwd(tmp_path, concurrency=4, n_signals=5)
+    for sid in range(1, 6):
+        for t in range(1, 11):
+            f.influx.add(signal_id=sid, value=float(t), time_ns=t*1_000_000_000)
+    f.forwarder.forward_once()
+    for sid in range(1, 6):
+        assert f.registry.forwarded_upto(sid) == 10_000_000_000  # last, in order
+
+
+def test_one_signals_failure_does_not_touch_another(tmp_path):
+    f = _cfwd(tmp_path, concurrency=4, n_signals=3)
+    for sid in (1, 2, 3):
+        f.influx.add(signal_id=sid, value=1.0, time_ns=100)
+    f.sigma.fail_signals = {2}          # signal 2 is unreachable
+    with pytest.raises(SigmaError):
+        f.forwarder.forward_once()
+    assert f.registry.forwarded_upto(1) == 100    # 1 and 3 still delivered
+    assert f.registry.forwarded_upto(3) == 100
+    assert f.registry.forwarded_upto(2) == 0      # 2 not advanced
+
+
+def test_a_concurrent_run_does_not_resend(tmp_path):
+    f = _cfwd(tmp_path, concurrency=4, n_signals=5)
+    for sid in range(1, 6):
+        f.influx.add(signal_id=sid, value=1.0, time_ns=5)
+    f.forwarder.forward_once()
+    f.sigma.sent.clear()
+    f.forwarder.forward_once()
+    assert f.sigma.sent == []
