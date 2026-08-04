@@ -24,7 +24,11 @@ class FakeDriver:
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    # Force the unconfigured state regardless of any real secrets/*.json on the
+    # dev machine, so these tests describe behaviour, not the filesystem.
+    monkeypatch.setattr("iolink.api.influx_client.load_config", lambda: None)
+    monkeypatch.setattr("iolink.api.sigma_client.load_config", lambda: None)
     app = create_app(FakeDriver(), db_path=str(tmp_path / "t.db"),
                      edge_subnet="192.168.1.0/24",
                      driver_lookup=lambda n, ip=None: FakeDriver())
