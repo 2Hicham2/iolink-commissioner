@@ -116,8 +116,18 @@ not enforced in app code.
 
 ## 6. The collector
 
-- Polls each **publishable** port/channel of each master on an interval,
-  configurable per master, default **10 s** (matches the gateway spec §7.1).
+- **Live by default.** The loop reads every port, writes the points, and reads
+  again, paced only by how fast the master answers — the interval is a
+  configurable *floor* per master (default **0**, i.e. as fast as practical), so
+  a slow process value can be throttled but the normal case is continuous.
+- **Live is real only to InfluxDB.** Influx absorbs the write rate and Grafana
+  renders it near-real-time. SIGMA cannot: its API is one value per request
+  (gateway spec §5), so the forwarder (§7) delivers to SIGMA at a sustainable
+  pace, draining from InfluxDB. Nothing is lost — SIGMA simply lags the live
+  InfluxDB view. This ceiling is SIGMA's API shape, not a limit of this design.
+- Where the driver supports it, one sweep reads all ports in a single request
+  (`getdatamulti`) rather than one HTTP call per port, so live polling does not
+  multiply load on the master.
 - Reads through the **existing vendor driver**: `read_process_data` decoded via
   the IODD for a master port, the channel state for a remote-IO module. This is
   the same read path the live Mesure strip already uses — proven code.
