@@ -167,9 +167,10 @@ def test_send_value_posts_to_signal_values():
     assert seen["path"] == "/api/monitoring/signal-values"
 
 
-def test_a_wrapped_list_response_is_unwrapped():
-    """Some endpoints answer with a bare list and some with {"data": [...]}."""
-    c = _client(_logged_in(lambda r: httpx.Response(200, json={"data": [{"id": 1}]})))
+def test_a_bare_list_response_is_tolerated():
+    """Defensive: a reply without the envelope degrades to the list itself
+    rather than crashing, in case a future endpoint answers plainly."""
+    c = _client(_logged_in(lambda r: httpx.Response(200, json=[{"id": 1}])))
     assert c.signals() == [{"id": 1}]
 
 
@@ -199,3 +200,30 @@ def test_a_complete_config_loads(tmp_path):
     cfg = load_config(path)
     assert cfg.base_url == "https://x"        # trailing slash trimmed
     assert cfg.site == "usine-1"
+
+
+# --- the {success, message, data, errors} envelope (found in live testing) ---
+
+def test_machines_are_unwrapped_from_the_data_items_envelope():
+    """The real API nests the list two deep: {data: {items: [...]}}."""
+    env = {"success": True, "message": "ok",
+           "data": {"items": [{"id": 40}, {"id": 41}]}, "errors": None}
+    c = _client(_logged_in(lambda r: httpx.Response(200, json=env)))
+    assert [m["id"] for m in c.machines()] == [40, 41]
+
+
+def test_a_success_false_body_is_rejected_even_on_http_200():
+    """SIGMA can report failure with a 200; the forwarder must not treat that as
+    delivered and advance its watermark past a value SIGMA refused."""
+    env = {"success": False, "message": "bad unit", "data": None, "errors": []}
+    c = _client(_logged_in(lambda r: httpx.Response(200, json=env)))
+    with pytest.raises(SigmaError) as exc:
+        c.create_signal({})
+    assert exc.value.status == "rejected"
+    assert "bad unit" in exc.value.detail
+
+
+def test_create_signal_returns_the_data_payload():
+    env = {"success": True, "message": "", "data": {"id": 99}, "errors": None}
+    c = _client(_logged_in(lambda r: httpx.Response(200, json=env)))
+    assert c.create_signal({"name": "x"})["id"] == 99

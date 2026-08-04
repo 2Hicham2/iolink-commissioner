@@ -136,20 +136,39 @@ class SigmaClient:
         if res.status_code >= 400:
             raise SigmaError("rejected", self._detail(res))
         try:
-            return res.json()
+            body = res.json()
         except ValueError:
             raise SigmaError("sigma_error", "response was not JSON") from None
+        # SIGMA wraps every reply in {success, message, data, errors} and can
+        # report a failure with HTTP 200 and success=false. Trusting the status
+        # line alone would let the forwarder advance its watermark past a value
+        # SIGMA rejected — a silent data loss. The envelope is the real verdict.
+        if isinstance(body, dict) and "success" in body and "data" in body:
+            if not body.get("success"):
+                detail = body.get("message") or str(body.get("errors") or "")
+                raise SigmaError("rejected", self._scrub(str(detail)[:300]))
+            return body["data"]
+        return body
 
     # --- the four calls we use ----------------------------------------------
 
+    @staticmethod
+    def _items(data) -> list:
+        """The list inside a reply. `data` is paginated as {items:[...]}, but a
+        bare list or an absent value are tolerated so a shape change degrades to
+        empty rather than crashing."""
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            return data["items"]
+        return []
+
     def machines(self) -> list:
-        out = self._call("GET", _MACHINES)
-        return out if isinstance(out, list) else out.get("data", [])
+        return self._items(self._call("GET", _MACHINES))
 
     def signals(self) -> list:
         """Every signal SIGMA already holds — the dedupe source of truth."""
-        out = self._call("GET", _SIGNALS)
-        return out if isinstance(out, list) else out.get("data", [])
+        return self._items(self._call("GET", _SIGNALS))
 
     def create_signal(self, payload: dict) -> dict:
         return self._call("POST", _SIGNALS, payload)
