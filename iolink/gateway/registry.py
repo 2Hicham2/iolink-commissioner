@@ -41,6 +41,12 @@ class SigmaRegistry:
         self._conn.execute(
             'CREATE TABLE IF NOT EXISTS sigma_machines ('
             '"master_mac" TEXT PRIMARY KEY, "machine_id" INTEGER)')
+        # How far each signal has been forwarded to SIGMA — a per-signal
+        # watermark so a signal published later than its neighbours resumes from
+        # its own last delivery, not a shared one that would skip its backlog.
+        self._conn.execute(
+            'CREATE TABLE IF NOT EXISTS sigma_forward ('
+            '"signal_id" INTEGER PRIMARY KEY, "forwarded_upto" INTEGER)')
         self._conn.commit()
 
     # --- the machine chosen for a master -----------------------------------
@@ -59,6 +65,39 @@ class SigmaRegistry:
         # None, never 0: 0 is a plausible machineId, so it cannot double as
         # "no machine chosen" without hiding a real one.
         return None if row is None else int(row["machine_id"])
+
+    # --- forwarding watermark ----------------------------------------------
+
+    def forwarded_upto(self, signal_id: int) -> int:
+        """The timestamp (ns) of the last value delivered to SIGMA for this
+        signal. 0 when nothing has been forwarded yet."""
+        row = self._conn.execute(
+            'SELECT "forwarded_upto" FROM sigma_forward WHERE "signal_id"=?',
+            (int(signal_id),)).fetchone()
+        return 0 if row is None else int(row["forwarded_upto"])
+
+    def min_forwarded_upto(self) -> int:
+        """The earliest watermark across every PUBLISHED signal, so the
+        forwarder's query starts no later than the point any signal still needs.
+
+        A published signal with no forward row yet counts as 0 — its whole
+        backlog is unsent — so a newly published signal is never skipped by a
+        query bounded on signals that are already caught up.
+        """
+        rows = self._conn.execute(
+            'SELECT s."signal_id", COALESCE(f."forwarded_upto", 0) AS upto'
+            ' FROM sigma_signals s'
+            ' LEFT JOIN sigma_forward f ON f."signal_id" = s."signal_id"'
+        ).fetchall()
+        return min((int(r["upto"]) for r in rows), default=0)
+
+    def set_forwarded_upto(self, signal_id: int, time_ns: int) -> None:
+        self._conn.execute(
+            'INSERT INTO sigma_forward ("signal_id", "forwarded_upto")'
+            ' VALUES (?, ?) ON CONFLICT("signal_id") DO UPDATE SET'
+            ' "forwarded_upto"=excluded."forwarded_upto"',
+            (int(signal_id), int(time_ns)))
+        self._conn.commit()
 
     # --- published signals --------------------------------------------------
 

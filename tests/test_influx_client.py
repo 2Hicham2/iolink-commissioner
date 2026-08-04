@@ -161,3 +161,48 @@ def test_a_complete_config_loads(tmp_path):
     cfg = load_config(p)
     assert cfg.bucket == "b"
     assert cfg.url == "http://x:8086"      # trailing slash trimmed
+
+
+# --- read (Flux query + annotated-CSV parse) ---------------------------------
+
+_CSV = (
+    "#datatype,string,long,dateTime:RFC3339,double,string,string\n"
+    ",result,table,_time,_value,_field,signal_id\n"
+    ",_result,0,2023-11-14T22:13:20Z,3.0,value,42\n"
+    ",_result,0,2023-11-14T22:13:21Z,3.1,value,42\n"
+)
+
+
+def test_read_parses_signalled_points_from_annotated_csv():
+    seen = {}
+
+    def handler(request):
+        seen["path"] = request.url.path
+        seen["flux"] = request.content.decode()
+        return httpx.Response(200, text=_CSV)
+
+    rows = _client(handler).read_signalled_since(0, 100)
+    assert seen["path"] == "/api/v2/query"
+    assert rows[0]["signal_id"] == 42
+    assert rows[0]["value"] == 3.0
+    assert rows[1]["value"] == 3.1
+    assert rows[0]["time_ns"] == 1_700_000_000_000_000_000
+
+
+def test_read_query_excludes_unsignalled_and_bounds_by_time():
+    seen = {}
+
+    def handler(request):
+        seen["flux"] = request.content.decode()
+        return httpx.Response(200, text=_CSV)
+
+    _client(handler).read_signalled_since(1_699_000_000_000_000_000, 50)
+    assert 'signal_id != ""' in seen["flux"]
+    assert "limit(n: 50)" in seen["flux"]
+    assert "range(start:" in seen["flux"]
+
+
+def test_read_ignores_malformed_rows_rather_than_crashing():
+    bad = _CSV + ",_result,0,not-a-date,x,value,notint\n"
+    rows = _client(lambda r: httpx.Response(200, text=bad)).read_signalled_since(0, 100)
+    assert len(rows) == 2      # the two good rows survive, the bad one is dropped

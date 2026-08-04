@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 _TIMEOUT = 10.0
 _WRITE = "/api/v2/write"
+_QUERY = "/api/v2/query"
+_MEASUREMENT = "reading"
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,42 @@ def load_config(path="secrets/influx.json") -> InfluxConfig | None:
     except (KeyError, TypeError):
         logger.warning("influx config at %s is missing required fields", path)
         return None
+
+
+def _rfc3339(time_ns: int) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(time_ns / 1e9, tz=timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _parse_flux_csv(text: str) -> list:
+    """Parse InfluxDB's annotated-CSV query response into forwardable rows.
+
+    Flux returns a header row naming the columns, then data rows; `_time` is
+    RFC3339, `_value` the reading, and `signal_id` a tag column. Only the
+    columns we need are read, by name, so column order does not matter.
+    """
+    import csv
+    from datetime import datetime
+
+    out = []
+    reader = csv.reader(line for line in text.splitlines() if line.strip())
+    header = None
+    for row in reader:
+        if row and row[0].startswith("#"):        # annotation lines
+            continue
+        if header is None:
+            header = {name: i for i, name in enumerate(row)}
+            continue
+        try:
+            value = float(row[header["_value"]])
+            signal_id = int(row[header["signal_id"]])
+            t = row[header["_time"]].replace("Z", "+00:00")
+            time_ns = int(datetime.fromisoformat(t).timestamp() * 1e9)
+        except (KeyError, ValueError, IndexError):
+            continue
+        out.append({"signal_id": signal_id, "value": value, "time_ns": time_ns})
+    return out
 
 
 def _escape(text: str) -> str:
@@ -123,3 +161,33 @@ class InfluxClient:
             raise InfluxError("influx_error", self._scrub((res.text or "")[:300]))
         if res.status_code >= 400:
             raise InfluxError("rejected", self._scrub((res.text or "")[:300]))
+
+    def read_signalled_since(self, after_ns: int, limit: int) -> list:
+        """Signalled readings written after `after_ns`, oldest first.
+
+        The forwarder's source: only points that carry a signal_id (an
+        unpublished reading has nowhere to go in SIGMA) and are newer than the
+        watermark. Returns dicts {signal_id:int, value:float, time_ns:int}.
+        """
+        start = _rfc3339(after_ns + 1)          # exclusive lower bound
+        flux = (f'from(bucket:"{self._cfg.bucket}")\n'
+                f'  |> range(start: {start})\n'
+                f'  |> filter(fn: (r) => r._measurement == "{_MEASUREMENT}")\n'
+                f'  |> filter(fn: (r) => r._field == "value")\n'
+                f'  |> filter(fn: (r) => r.signal_id != "")\n'
+                f'  |> sort(columns: ["_time"])\n'
+                f'  |> limit(n: {int(limit)})')
+        try:
+            res = self._client.post(
+                _QUERY, params={"org": self._cfg.org},
+                headers={"Authorization": f"Token {self._cfg.token}",
+                         "Content-Type": "application/vnd.flux",
+                         "Accept": "application/csv"},
+                content=flux.encode("utf-8"))
+        except self._httpx.HTTPError as exc:
+            raise InfluxError("unreachable", self._scrub(str(exc))) from exc
+        if res.status_code >= 500:
+            raise InfluxError("influx_error", self._scrub((res.text or "")[:300]))
+        if res.status_code >= 400:
+            raise InfluxError("rejected", self._scrub((res.text or "")[:300]))
+        return _parse_flux_csv(res.text or "")

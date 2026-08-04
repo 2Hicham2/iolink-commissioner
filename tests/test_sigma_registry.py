@@ -75,3 +75,38 @@ def test_a_master_can_hold_several_signals_in_port_order(tmp_path):
     reg.upsert(_sig(port="X02", signal_id=42))
     assert [(s.port, s.signal_id) for s in reg.list_for("aa")] == [
         ("X02", 42), ("X05", 43)]
+
+
+# --- forwarding watermark ----------------------------------------------------
+
+def test_a_fresh_signal_has_a_zero_watermark(tmp_path):
+    assert SigmaRegistry(str(tmp_path / "t.db")).forwarded_upto(42) == 0
+
+
+def test_the_watermark_persists(tmp_path):
+    db = str(tmp_path / "t.db")
+    SigmaRegistry(db).set_forwarded_upto(42, 12345)
+    assert SigmaRegistry(db).forwarded_upto(42) == 12345
+
+
+def test_min_watermark_counts_a_published_signal_never_forwarded_as_zero(tmp_path):
+    """A newly published signal (no forward row) must pull the query back to 0,
+    or its backlog would be skipped."""
+    reg = SigmaRegistry(str(tmp_path / "t.db"))
+    reg.upsert(_sig(port="X02", signal_id=42))
+    reg.upsert(_sig(port="X05", signal_id=43))
+    reg.set_forwarded_upto(42, 9999)         # 43 has none -> min must be 0
+    assert reg.min_forwarded_upto() == 0
+
+
+def test_min_watermark_is_the_earliest_once_all_have_forwarded(tmp_path):
+    reg = SigmaRegistry(str(tmp_path / "t.db"))
+    reg.upsert(_sig(port="X02", signal_id=42))
+    reg.upsert(_sig(port="X05", signal_id=43))
+    reg.set_forwarded_upto(42, 9999)
+    reg.set_forwarded_upto(43, 5000)
+    assert reg.min_forwarded_upto() == 5000
+
+
+def test_min_watermark_with_no_signals_is_zero(tmp_path):
+    assert SigmaRegistry(str(tmp_path / "t.db")).min_forwarded_upto() == 0

@@ -400,7 +400,14 @@ Do not ask for tokens in chat; do not invent them.
       appear on the right signal and the watermark resumes across a restart.
 - [ ] **Step 4:** Pull the SIGMA link mid-run; confirm values accumulate in
       InfluxDB and forward after it returns — nothing lost.
-- [ ] **Step 5:** Append a dated entry to `JOURNAL.md`, newest first, recording
-      the InfluxDB write throughput and the open-question resolutions (§13.1
-      library choice, §13.2 process model).
+- [ ] **Step 5 (the SIGMA-cap test):** Run the collector LIVE at the client's
+      real signal count and watch the forwarder's backlog metric. Flat/near-zero
+      → SIGMA sustains the rate, no problem. Climbing and never draining →
+      SIGMA is capped at this rate; record the sustainable rate and set the
+      forwarder's pace to it. This is the measured answer to "is the cap a real
+      problem?" — do not assume either way before this test.
+- [ ] **Step 6:** Append a dated entry to `JOURNAL.md`, newest first, recording
+      the InfluxDB write throughput, the measured SIGMA sustainable rate (Step 5),
+      and the open-question resolutions (§13.1 library choice, §13.2 process
+      model).
 - [ ] **Step 6: Commit** — `docs: journal InfluxDB telemetry live validation`
