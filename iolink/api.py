@@ -46,6 +46,14 @@ class PortRequest(BaseModel):
     settings: dict | None = None
 
 
+class SignalDraftRequest(BaseModel):
+    type: str
+    name: str
+    iotNumber: str
+    machineId: int
+    unit: str = ""
+
+
 class IsduReadRequest(BaseModel):
     index: int
     subindex: int = 0
@@ -157,6 +165,59 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
             out.append({"id": m.get("id"), "code": code,
                         "label": label or str(m.get("id"))})
         return out
+
+    @app.get("/api/masters/{mac}/ports/{port}/signal")
+    def get_signal(mac: str, port: int):
+        row = sig_registry.get(mac, _designation(port))
+        if row is None:
+            return None
+        return {"type": row.type, "name": row.published_name,
+                "iotNumber": row.iot_number, "machineId": row.machine_id,
+                "unit": row.published_unit, "port": row.port,
+                "signalId": row.signal_id}
+
+    @app.post("/api/masters/{mac}/ports/{port}/signal")
+    def save_signal(mac: str, port: int, body: SignalDraftRequest):
+        designation = _designation(port)
+        existing = sig_registry.get(mac, designation)
+        if existing is not None and existing.signal_id is not None:
+            raise HTTPException(status_code=409, detail="already_published")
+        sig_registry.save_draft(
+            mac, designation, type=body.type, name=body.name, unit=body.unit,
+            iot_number=body.iotNumber, machine_id=body.machineId)
+        return get_signal(mac, port)
+
+    @app.post("/api/masters/{mac}/ports/{port}/signal/publish")
+    def publish_signal(mac: str, port: int):
+        from datetime import datetime, timezone
+        client = _sigma_client()
+        if client is None:
+            raise HTTPException(status_code=409, detail="sigma_not_configured")
+        designation = _designation(port)
+        row = sig_registry.get(mac, designation)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no_draft")
+        if row.signal_id is not None:
+            raise HTTPException(status_code=409, detail="already_published")
+        try:
+            signal_id = None
+            for s in client.signals():          # dedupe — adopt a match
+                if (s.get("machineId") == row.machine_id and
+                        s.get("iotNumber") == row.iot_number and
+                        s.get("port") == row.port):
+                    signal_id = s.get("id")
+                    break
+            if signal_id is None:
+                created = client.create_signal({
+                    "machineId": row.machine_id, "iotNumber": row.iot_number,
+                    "port": row.port, "name": row.published_name,
+                    "unit": row.published_unit, "type": row.type})
+                signal_id = created.get("id") or created.get("signalId")
+        except sigma_client.SigmaError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+        sig_registry.mark_published(mac, designation, int(signal_id),
+                                    datetime.now(timezone.utc).isoformat())
+        return get_signal(mac, port)
 
     @app.get("/api/config")
     def config():

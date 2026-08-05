@@ -69,3 +69,62 @@ def test_machines_never_leaks_a_token(tmp_path, monkeypatch):
     fake = FakeSigma()
     client = TestClient(_app(tmp_path, monkeypatch, sigma=(object(), fake)))
     assert "token" not in client.get("/api/sigma/machines").text.lower()
+
+
+# --- draft + publish ---------------------------------------------------------
+
+def _draft_body():
+    return {"type": "Pression", "name": "Pression pâte",
+            "iotNumber": "IOT-aa-X02", "machineId": 40, "unit": "bar"}
+
+
+def test_draft_saves_and_reads_back(tmp_path, monkeypatch):
+    client = TestClient(_app(tmp_path, monkeypatch, sigma=(object(), FakeSigma())))
+    r = client.post("/api/masters/aa/ports/2/signal", json=_draft_body())
+    assert r.status_code == 200
+    got = client.get("/api/masters/aa/ports/2/signal").json()
+    assert got["type"] == "Pression"
+    assert got["iotNumber"] == "IOT-aa-X02"
+    assert got["port"] == "X02"
+    assert got["signalId"] is None
+
+
+def test_publish_creates_the_signal_and_locks_it(tmp_path, monkeypatch):
+    fake = FakeSigma()
+    client = TestClient(_app(tmp_path, monkeypatch, sigma=(object(), fake)))
+    client.post("/api/masters/aa/ports/2/signal", json=_draft_body())
+    r = client.post("/api/masters/aa/ports/2/signal/publish")
+    assert r.status_code == 200
+    assert r.json()["signalId"] == 500
+    assert fake.created == [{"machineId": 40, "iotNumber": "IOT-aa-X02",
+                             "port": "X02", "name": "Pression pâte",
+                             "unit": "bar", "type": "Pression"}]
+    # re-publish is refused
+    assert client.post("/api/masters/aa/ports/2/signal/publish").status_code == 409
+
+
+def test_publish_adopts_an_existing_matching_signal(tmp_path, monkeypatch):
+    fake = FakeSigma()
+    fake._signals = [{"id": 7, "machineId": 40, "iotNumber": "IOT-aa-X02",
+                      "port": "X02"}]
+    client = TestClient(_app(tmp_path, monkeypatch, sigma=(object(), fake)))
+    client.post("/api/masters/aa/ports/2/signal", json=_draft_body())
+    r = client.post("/api/masters/aa/ports/2/signal/publish")
+    assert r.json()["signalId"] == 7
+    assert fake.created == []          # adopted, nothing created
+
+
+def test_publish_without_sigma_is_refused(tmp_path, monkeypatch):
+    client = TestClient(_app(tmp_path, monkeypatch))   # unconfigured
+    # a draft can still be saved offline
+    client.post("/api/masters/aa/ports/2/signal", json=_draft_body())
+    assert client.post("/api/masters/aa/ports/2/signal/publish").status_code == 409
+
+
+def test_saving_a_draft_on_a_published_port_is_refused(tmp_path, monkeypatch):
+    fake = FakeSigma()
+    client = TestClient(_app(tmp_path, monkeypatch, sigma=(object(), fake)))
+    client.post("/api/masters/aa/ports/2/signal", json=_draft_body())
+    client.post("/api/masters/aa/ports/2/signal/publish")
+    assert client.post("/api/masters/aa/ports/2/signal",
+                       json=_draft_body()).status_code == 409
