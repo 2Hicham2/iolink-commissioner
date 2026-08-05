@@ -119,6 +119,16 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         influx=influx_client.InfluxClient(_influx_cfg) if _influx_cfg else None,
         sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None)
 
+    # Signal definition (draft + publish to SIGMA). Its own registry handle on
+    # the same DB, and a fresh SIGMA client per request — both optional-config.
+    sig_registry = SigmaRegistry(db_path)
+
+    def _sigma_client():
+        return sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None
+
+    def _designation(port: int) -> str:
+        return f"X{port:02d}"
+
     @app.on_event("startup")
     def _start_telemetry():
         telemetry.run_live()
@@ -130,6 +140,23 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     @app.get("/api/telemetry/status")
     def telemetry_status():
         return telemetry.status()
+
+    @app.get("/api/sigma/machines")
+    def sigma_machines():
+        client = _sigma_client()
+        if client is None:
+            return []
+        try:
+            machines = client.machines()
+        except sigma_client.SigmaError:
+            return []      # offline is a normal edge state, not an error page
+        out = []
+        for m in machines:
+            code = m.get("code") or ""
+            label = " — ".join(str(x) for x in (code, m.get("designation")) if x)
+            out.append({"id": m.get("id"), "code": code,
+                        "label": label or str(m.get("id"))})
+        return out
 
     @app.get("/api/config")
     def config():
