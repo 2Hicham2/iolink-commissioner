@@ -137,6 +137,15 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   }
 
   const published = signalId != null;
+  // The type is one of the presets, or a custom string the user typed. When it
+  // is not a preset the dropdown shows "Type personnalisé…" and a text field.
+  const CUSTOM_TYPE = "__custom__";
+  const isPresetType = SIGNAL_TYPES.some((t) => t.value === sigType);
+
+  function onTypeChange(e) {
+    const v = e.target.value;
+    setSigType(v === CUSTOM_TYPE ? "" : v);   // "" -> the custom field opens
+  }
 
   async function saveSignal() {
     setSigBusy(true); setSigError("");
@@ -339,10 +348,16 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
             <>
               <label className="field">
                 <span>Type</span>
-                <select value={sigType} onChange={(e) => setSigType(e.target.value)}>
+                <select value={isPresetType ? sigType : CUSTOM_TYPE} onChange={onTypeChange}>
                   {SIGNAL_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  <option value={CUSTOM_TYPE}>Type personnalisé…</option>
                 </select>
-                {ioddUnit && unitToType(ioddUnit) && !draftLoaded && (
+                {!isPresetType && (
+                  <input type="text" className="type-custom" value={sigType} autoFocus
+                    placeholder="Saisir un type"
+                    onChange={(e) => setSigType(e.target.value)} />
+                )}
+                {isPresetType && ioddUnit && unitToType(ioddUnit) && !draftLoaded && (
                   <span className="field-note">déduit de l'unité IODD ({ioddUnit})</span>
                 )}
               </label>
@@ -371,7 +386,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                   <Save size={14} /> Enregistrer le signal
                 </button>
                 <button type="button" className="btn-primary" onClick={publishSignal}
-                  disabled={sigBusy || !machineId || machines.length === 0}>
+                  disabled={sigBusy || !machineId || !sigType || machines.length === 0}>
                   <UploadCloud size={14} /> Créer le signal SIGMA
                 </button>
               </div>

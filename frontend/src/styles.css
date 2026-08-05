@@ -455,3 +455,4 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   margin: 8px 0; }
 .signal-actions { display: flex; gap: 8px; margin-top: 8px; }
 .signal-actions button { flex: 1; }
+.type-custom { margin-top: 6px; }

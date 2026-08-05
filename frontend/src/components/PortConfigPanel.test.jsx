@@ -1,4 +1,4 @@
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import PortConfigPanel from "./PortConfigPanel.jsx";
 import { api } from "../api.js";
@@ -35,6 +35,16 @@ describe("Signal SIGMA block", () => {
     render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     const iot = await screen.findByLabelText("id IoT");
     expect(iot.value).toBe("IOT-aa-X02");
+  });
+
+  it("offers Autre and lets you enter a custom type", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const type = await screen.findByLabelText("Type");
+    expect([...type.options].map((o) => o.textContent)).toContain("Autre");
+    fireEvent.change(type, { target: { value: "__custom__" } });
+    const input = await screen.findByPlaceholderText("Saisir un type");
+    fireEvent.change(input, { target: { value: "Humidité" } });
+    expect(input.value).toBe("Humidité");
   });
 
   it("auto-selects the type from the IODD unit (bar → Pression)", async () => {

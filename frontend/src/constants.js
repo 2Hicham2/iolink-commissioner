@@ -9,6 +9,7 @@ export const SIGNAL_TYPES = [
   { value: "Vitesse", label: "Vitesse" },
   { value: "Courant", label: "Courant" },
   { value: "Débit", label: "Débit" },
+  { value: "Autre", label: "Autre" },
 ];
 
 // The IODD unit implies the physical quantity, so the signal type can follow it
