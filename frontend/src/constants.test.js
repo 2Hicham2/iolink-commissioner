@@ -22,8 +22,13 @@ describe("unitToType — deriving a SIGMA type from the IODD unit", () => {
       expect(unitToType(u)).toBe("Courant");
   });
 
+  it("maps flow units to Débit", () => {
+    for (const u of ["l/min", "l/h", "m³/h", "m3/h", "l/s"])
+      expect(unitToType(u)).toBe("Débit");
+  });
+
   it("returns '' for an unmapped or empty unit, so the manual choice stands", () => {
-    for (const u of ["", "%", "mm", "count", "l/min", null, undefined])
+    for (const u of ["", "%", "mm", "count", null, undefined])
       expect(unitToType(u)).toBe("");
   });
 });

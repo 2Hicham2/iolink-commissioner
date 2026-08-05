@@ -8,6 +8,7 @@ export const SIGNAL_TYPES = [
   { value: "Pression", label: "Pression" },
   { value: "Vitesse", label: "Vitesse" },
   { value: "Courant", label: "Courant" },
+  { value: "Débit", label: "Débit" },
 ];
 
 // The IODD unit implies the physical quantity, so the signal type can follow it
@@ -18,9 +19,10 @@ const _UNIT_TYPE = {
   temperature: ["c", "f", "k", "degc", "degf"],
   vitesse: ["rpm", "m/s", "hz", "1/min", "min-1", "tr/min"],
   courant: ["a", "ma", "ua"],
+  debit: ["l/min", "l/h", "l/s", "m³/h", "m3/h", "m³/s", "m3/s", "gpm"],
 };
 const _TYPE_VALUE = { pression: "Pression", temperature: "Temperature",
-                      vitesse: "Vitesse", courant: "Courant" };
+                      vitesse: "Vitesse", courant: "Courant", debit: "Débit" };
 
 export function unitToType(unit) {
   const u = (unit || "").toLowerCase().replace(/°/g, "").trim();
