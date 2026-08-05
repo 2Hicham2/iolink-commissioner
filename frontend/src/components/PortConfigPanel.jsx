@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw, Radio as Broadcast, UploadCloud } from "lucide-react";
-import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES } from "../constants.js";
+import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES, unitToType } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IoddManager from "./IoddManager.jsx";
@@ -42,6 +42,9 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [signalId, setSignalId] = useState(null);
   const [sigBusy, setSigBusy] = useState(false);
   const [sigError, setSigError] = useState("");
+  // A saved draft's type wins over the IODD-derived one, so a manual override
+  // survives a reopen. Fresh ports (no draft) take the type from the IODD unit.
+  const [draftLoaded, setDraftLoaded] = useState(false);
 
   useEffect(() => {
     setCq(initialCq(port));
@@ -57,6 +60,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setMachineId("");
     setSignalId(null);
     setSigError("");
+    setDraftLoaded(false);
   }, [port]);
 
   const isIoLink = cq === IOLINK;
@@ -89,7 +93,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       if (cancelled) return;
       const sig = sr.ok ? sr.body : null;
       if (sig) {
-        setSigType(sig.type || SIGNAL_TYPES[0].value);
+        if (sig.type) { setSigType(sig.type); setDraftLoaded(true); }
         setIotNumber(sig.iotNumber || `IOT-${mac}-${designation}`);
         setMachineId(sig.machineId ?? "");
         setSignalId(sig.signalId ?? null);
@@ -99,6 +103,16 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     })();
     return () => { cancelled = true; };
   }, [mac, port?.port, isIoLink]);
+
+  // The IODD's unit implies the physical quantity, so the type follows it —
+  // bar -> Pression, °C -> Température. Only for a fresh port (no saved draft
+  // type to respect), and never once published. Fires when the decoded unit
+  // changes, so a later manual override in the dropdown is left untouched.
+  useEffect(() => {
+    if (draftLoaded || signalId != null) return;
+    const t = unitToType(ioddUnit);
+    if (t) setSigType(t);
+  }, [ioddUnit]);
 
   if (!port) return (
     <div className="port-empty">
@@ -328,6 +342,9 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                 <select value={sigType} onChange={(e) => setSigType(e.target.value)}>
                   {SIGNAL_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
+                {ioddUnit && unitToType(ioddUnit) && !draftLoaded && (
+                  <span className="field-note">déduit de l'unité IODD ({ioddUnit})</span>
+                )}
               </label>
 
               <label className="field">

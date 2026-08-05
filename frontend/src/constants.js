@@ -10,6 +10,26 @@ export const SIGNAL_TYPES = [
   { value: "Courant", label: "Courant" },
 ];
 
+// The IODD unit implies the physical quantity, so the signal type can follow it
+// (bar -> Pression, °C -> Température). Returns a SIGNAL_TYPES value, or "" when
+// the unit maps to no known category so the manual choice stands.
+const _UNIT_TYPE = {
+  pression: ["bar", "mbar", "mpa", "kpa", "pa", "hpa", "psi"],
+  temperature: ["c", "f", "k", "degc", "degf"],
+  vitesse: ["rpm", "m/s", "hz", "1/min", "min-1", "tr/min"],
+  courant: ["a", "ma", "ua"],
+};
+const _TYPE_VALUE = { pression: "Pression", temperature: "Temperature",
+                      vitesse: "Vitesse", courant: "Courant" };
+
+export function unitToType(unit) {
+  const u = (unit || "").toLowerCase().replace(/°/g, "").trim();
+  if (!u) return "";
+  for (const [key, units] of Object.entries(_UNIT_TYPE))
+    if (units.includes(u)) return _TYPE_VALUE[key];
+  return "";
+}
+
 // Pin 4 (C/Q) — the main signal of an M12 IO-Link port.
 export const PIN4_MODES = [
   { value: "IO-Link", label: "IO-Link" },

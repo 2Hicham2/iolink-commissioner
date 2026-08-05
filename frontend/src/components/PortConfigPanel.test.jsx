@@ -36,4 +36,15 @@ describe("Signal SIGMA block", () => {
     const iot = await screen.findByLabelText("id IoT");
     expect(iot.value).toBe("IOT-aa-X02");
   });
+
+  it("auto-selects the type from the IODD unit (bar → Pression)", async () => {
+    // The strip decodes a bar reading from the IODD; the type must follow.
+    api.processData.mockResolvedValue({ ok: true, status: 200, body: {
+      role: "maintenance", units_loaded: true, read_at: "",
+      values: [{ key: "pd:1", name: "Pression", value: 3, kind: "IntegerT",
+        unit_symbol: "bar", display_format: "Dec.0", values: {}, error: "" }] } });
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const type = await screen.findByLabelText("Type");
+    await waitFor(() => expect(type.value).toBe("Pression"));
+  });
 });
