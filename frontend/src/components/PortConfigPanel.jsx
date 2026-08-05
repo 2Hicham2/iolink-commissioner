@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw } from "lucide-react";
-import { UNITS, PIN4_MODES, PIN2_MODES } from "../constants.js";
+import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw, Radio as Broadcast, UploadCloud } from "lucide-react";
+import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IoddManager from "./IoddManager.jsx";
@@ -34,6 +34,15 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // The unit the IODD says the sensor reads in, "" when there is no IODD.
   const [ioddUnit, setIoddUnit] = useState("");
 
+  // The SIGMA signal for this port: a local draft until published, then locked.
+  const [machines, setMachines] = useState([]);
+  const [sigType, setSigType] = useState(SIGNAL_TYPES[0].value);
+  const [iotNumber, setIotNumber] = useState("");
+  const [machineId, setMachineId] = useState("");
+  const [signalId, setSignalId] = useState(null);
+  const [sigBusy, setSigBusy] = useState(false);
+  const [sigError, setSigError] = useState("");
+
   useEffect(() => {
     setCq(initialCq(port));
     setIq(initialIq(port));
@@ -43,6 +52,11 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setIdentityRow(null);
     setPdStatus("");
     setIoddUnit("");
+    setSigType(SIGNAL_TYPES[0].value);
+    setIotNumber("");
+    setMachineId("");
+    setSignalId(null);
+    setSigError("");
   }, [port]);
 
   const isIoLink = cq === IOLINK;
@@ -57,6 +71,31 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       const r = await api.identity(mac);
       if (cancelled) return;
       if (r.ok) setIdentityRow(r.body.find((row) => row.port === port.port) || null);
+    })();
+    return () => { cancelled = true; };
+  }, [mac, port?.port, isIoLink]);
+
+  // The machine list (for the picker) and any stored signal for this port, on
+  // the same trigger as the identity read: mount and each new IO-Link port.
+  useEffect(() => {
+    let cancelled = false;
+    if (!port || !isIoLink || !mac) return;
+    const designation = `X${String(port.port).padStart(2, "0")}`;
+    (async () => {
+      const ms = await api.sigmaMachines();
+      if (cancelled) return;
+      setMachines(ms.ok && Array.isArray(ms.body) ? ms.body : []);
+      const sr = await api.getSignal(mac, port.port);
+      if (cancelled) return;
+      const sig = sr.ok ? sr.body : null;
+      if (sig) {
+        setSigType(sig.type || SIGNAL_TYPES[0].value);
+        setIotNumber(sig.iotNumber || `IOT-${mac}-${designation}`);
+        setMachineId(sig.machineId ?? "");
+        setSignalId(sig.signalId ?? null);
+      } else {
+        setIotNumber(`IOT-${mac}-${designation}`);
+      }
     })();
     return () => { cancelled = true; };
   }, [mac, port?.port, isIoLink]);
@@ -81,6 +120,35 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  const published = signalId != null;
+
+  async function saveSignal() {
+    setSigBusy(true); setSigError("");
+    try {
+      const body = { type: sigType, name, iotNumber,
+                     machineId: Number(machineId), unit: ioddUnit || unit };
+      const r = await api.saveSignalDraft(mac, port.port, body);
+      if (!r.ok) setSigError(r.body?.detail || "erreur");
+      return r.ok;
+    } finally { setSigBusy(false); }
+  }
+
+  async function publishSignal() {
+    if (!window.confirm(
+      "Créer ce signal dans SIGMA ?\n\nCette action est définitive : " +
+      "un signal SIGMA ne peut être ni renommé ni supprimé.")) return;
+    setSigBusy(true); setSigError("");
+    try {
+      const body = { type: sigType, name, iotNumber,
+                     machineId: Number(machineId), unit: ioddUnit || unit };
+      const saved = await api.saveSignalDraft(mac, port.port, body);
+      if (!saved.ok) { setSigError(saved.body?.detail || "erreur"); return; }
+      const r = await api.publishSignal(mac, port.port);
+      if (!r.ok) setSigError(r.body?.detail || "échec de publication");
+      else setSignalId(r.body?.signalId ?? null);
+    } finally { setSigBusy(false); }
   }
 
   async function refreshIdentity() {
@@ -240,6 +308,61 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
           {pdStatus === "pdin_unsupported" && (
             <p className="field-note">Ce maître ne fournit pas les données process.</p>
+          )}
+        </div>
+      )}
+
+      {/* The SIGMA signal this port becomes. A draft is edited freely here;
+          publishing is the one irreversible step (a signal cannot be renamed
+          or deleted), so a published port locks. */}
+      {isIoLink && (
+        <div className="field signal-sigma">
+          <span><Broadcast size={14} /> Signal SIGMA</span>
+
+          {published ? (
+            <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
+          ) : (
+            <>
+              <label className="field">
+                <span>Type</span>
+                <select value={sigType} onChange={(e) => setSigType(e.target.value)}>
+                  {SIGNAL_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              </label>
+
+              <label className="field">
+                <span>id IoT</span>
+                <input type="text" value={iotNumber}
+                  onChange={(e) => setIotNumber(e.target.value)} />
+              </label>
+
+              <label className="field">
+                <span>Machine</span>
+                <select value={machineId} onChange={(e) => setMachineId(e.target.value)}>
+                  <option value="">— choisir —</option>
+                  {machines.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+              </label>
+
+              <div className="signal-readonly">
+                <span>Port <strong>{`X${String(port.port).padStart(2, "0")}`}</strong></span>
+                <span>Unité <strong>{ioddUnit || unit}</strong></span>
+              </div>
+
+              <div className="signal-actions">
+                <button type="button" className="btn-ghost" onClick={saveSignal} disabled={sigBusy}>
+                  <Save size={14} /> Enregistrer le signal
+                </button>
+                <button type="button" className="btn-primary" onClick={publishSignal}
+                  disabled={sigBusy || !machineId || machines.length === 0}>
+                  <UploadCloud size={14} /> Créer le signal SIGMA
+                </button>
+              </div>
+              {machines.length === 0 && (
+                <p className="field-note">SIGMA non connecté — brouillon enregistré localement.</p>
+              )}
+              {sigError && <p className="field-status danger">{sigError}</p>}
+            </>
           )}
         </div>
       )}

@@ -1,5 +1,15 @@
 export const UNITS = ["°C", "°F", "bar", "kPa", "%", "mm", "A", "V", "rpm", "l/min", "count"];
 
+// SIGMA signal categories. `value` is the string sent to SIGMA (the dashboard
+// shows it verbatim when it recognises it); `label` is the French display.
+// The confirmed-recognised set — refine once SIGMA's canonical list is known.
+export const SIGNAL_TYPES = [
+  { value: "Temperature", label: "Température" },
+  { value: "Pression", label: "Pression" },
+  { value: "Vitesse", label: "Vitesse" },
+  { value: "Courant", label: "Courant" },
+];
+
 // Pin 4 (C/Q) — the main signal of an M12 IO-Link port.
 export const PIN4_MODES = [
   { value: "IO-Link", label: "IO-Link" },

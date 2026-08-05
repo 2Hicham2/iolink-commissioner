@@ -34,6 +34,11 @@ const realApi = {
 
   processData: (mac, port, role) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/process-data${role ? `?role=${encodeURIComponent(role)}` : ""}`),
 
+  sigmaMachines: () => j("/api/sigma/machines"),
+  getSignal: (mac, port) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal`),
+  saveSignalDraft: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal`, body),
+  publishSignal: (mac, port) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal/publish`),
+
   ioddList: () => j("/api/iodd"),
   ioddUpload: (file) => j("/api/iodd", { method: "POST", body: file }),
   ioddDelete: (vendorId, deviceId) => j(`/api/iodd/${vendorId}/${deviceId}`, { method: "DELETE" }),

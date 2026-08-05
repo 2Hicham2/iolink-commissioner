@@ -447,3 +447,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .iodd-row:last-child { border-bottom: none; }
 .iodd-name { font-size: 13px; font-weight: 500; }
 .iodd-meta { font-size: 11px; color: var(--hint); }
+
+.signal-sigma { border-top: 1px solid #E3EAF0; padding-top: 12px; }
+.signal-sigma > span:first-child { display: flex; align-items: center; gap: 6px;
+  font-weight: 600; color: #3743F6; }
+.signal-readonly { display: flex; gap: 16px; font-size: 13px; color: #5A6B7B;
+  margin: 8px 0; }
+.signal-actions { display: flex; gap: 8px; margin-top: 8px; }
+.signal-actions button { flex: 1; }
