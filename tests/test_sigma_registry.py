@@ -110,3 +110,54 @@ def test_min_watermark_is_the_earliest_once_all_have_forwarded(tmp_path):
 
 def test_min_watermark_with_no_signals_is_zero(tmp_path):
     assert SigmaRegistry(str(tmp_path / "t.db")).min_forwarded_upto() == 0
+
+
+# --- drafts vs published signals ---------------------------------------------
+
+def test_a_draft_round_trips_without_a_signal_id(tmp_path):
+    reg = SigmaRegistry(str(tmp_path / "s.db"))
+    reg.save_draft("aa", "X02", type="Pression", name="Pression pâte",
+                   unit="bar", iot_number="IOT-aa-X02", machine_id=40)
+    got = reg.get("aa", "X02")
+    assert got.signal_id is None
+    assert got.type == "Pression"
+    assert got.iot_number == "IOT-aa-X02"
+    assert got.published_name == "Pression pâte"
+    assert got.published_unit == "bar"
+    assert got.machine_id == 40
+
+
+def test_mark_published_sets_the_signal_id(tmp_path):
+    reg = SigmaRegistry(str(tmp_path / "s.db"))
+    reg.save_draft("aa", "X02", type="Pression", name="n", unit="bar",
+                   iot_number="i", machine_id=40)
+    reg.mark_published("aa", "X02", 99, "2026-08-05T00:00:00Z")
+    got = reg.get("aa", "X02")
+    assert got.signal_id == 99
+    assert got.published_at == "2026-08-05T00:00:00Z"
+
+
+def test_save_draft_does_not_overwrite_a_published_row(tmp_path):
+    reg = SigmaRegistry(str(tmp_path / "s.db"))
+    reg.save_draft("aa", "X02", type="Pression", name="n", unit="bar",
+                   iot_number="i", machine_id=40)
+    reg.mark_published("aa", "X02", 99, "2026-08-05T00:00:00Z")
+    reg.save_draft("aa", "X02", type="Vitesse", name="changed", unit="rpm",
+                   iot_number="i2", machine_id=41)
+    got = reg.get("aa", "X02")
+    assert got.signal_id == 99            # still published
+    assert got.published_name == "n"      # untouched
+    assert got.type == "Pression"
+
+
+def test_min_forwarded_upto_ignores_drafts(tmp_path):
+    reg = SigmaRegistry(str(tmp_path / "s.db"))
+    # a published signal with a watermark
+    reg.save_draft("aa", "X02", type="Pression", name="n", unit="bar",
+                   iot_number="i", machine_id=40)
+    reg.mark_published("aa", "X02", 99, "t")
+    reg.set_forwarded_upto(99, 500)
+    # a draft on another port — must not drag the floor back to 0
+    reg.save_draft("aa", "X03", type="Vitesse", name="n2", unit="rpm",
+                   iot_number="i3", machine_id=40)
+    assert reg.min_forwarded_upto() == 500

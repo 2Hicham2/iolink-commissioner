@@ -18,11 +18,13 @@ from dataclasses import dataclass
 class SigmaSignal:
     master_mac: str
     port: str                 # "X02" for an M12 port, "CH03" for a channel
-    signal_id: int
+    signal_id: int | None     # None while a draft, set once published
     published_name: str
     published_unit: str
     machine_id: int
     published_at: str
+    type: str = ""
+    iot_number: str = ""
 
 
 class SigmaRegistry:
@@ -38,6 +40,14 @@ class SigmaRegistry:
             '"published_name" TEXT, "published_unit" TEXT,'
             '"machine_id" INTEGER, "published_at" TEXT,'
             'PRIMARY KEY ("master_mac", "port"))')
+        # New columns migrate in place (older DBs predate type/iot_number).
+        # Same PRAGMA-reconcile the rest of the project uses; see inventory.py.
+        have = {row[1] for row in
+                self._conn.execute('PRAGMA table_info(sigma_signals)')}
+        for col in ("type", "iot_number"):
+            if col not in have:
+                self._conn.execute(
+                    f'ALTER TABLE sigma_signals ADD COLUMN "{col}" TEXT')
         self._conn.execute(
             'CREATE TABLE IF NOT EXISTS sigma_machines ('
             '"master_mac" TEXT PRIMARY KEY, "machine_id" INTEGER)')
@@ -88,6 +98,7 @@ class SigmaRegistry:
             'SELECT s."signal_id", COALESCE(f."forwarded_upto", 0) AS upto'
             ' FROM sigma_signals s'
             ' LEFT JOIN sigma_forward f ON f."signal_id" = s."signal_id"'
+            ' WHERE s."signal_id" IS NOT NULL'
         ).fetchall()
         return min((int(r["upto"]) for r in rows), default=0)
 
@@ -116,6 +127,33 @@ class SigmaRegistry:
              sig.published_unit, int(sig.machine_id), sig.published_at))
         self._conn.commit()
 
+    def save_draft(self, master_mac: str, port: str, *, type: str, name: str,
+                   unit: str, iot_number: str, machine_id: int) -> None:
+        """Store/replace an unpublished signal for a port. Refuses to touch a
+        row that already carries a signal_id — a published signal is immutable."""
+        self._conn.execute(
+            'INSERT INTO sigma_signals ("master_mac", "port", "signal_id",'
+            ' "published_name", "published_unit", "machine_id", "published_at",'
+            ' "type", "iot_number")'
+            ' VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?)'
+            ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
+            ' "published_name"=excluded."published_name",'
+            ' "published_unit"=excluded."published_unit",'
+            ' "machine_id"=excluded."machine_id",'
+            ' "type"=excluded."type",'
+            ' "iot_number"=excluded."iot_number"'
+            ' WHERE "sigma_signals"."signal_id" IS NULL',
+            (master_mac, port, name, unit, int(machine_id), type, iot_number))
+        self._conn.commit()
+
+    def mark_published(self, master_mac: str, port: str, signal_id: int,
+                       published_at: str) -> None:
+        self._conn.execute(
+            'UPDATE sigma_signals SET "signal_id"=?, "published_at"=?'
+            ' WHERE "master_mac"=? AND "port"=?',
+            (int(signal_id), published_at, master_mac, port))
+        self._conn.commit()
+
     def get(self, master_mac: str, port: str) -> SigmaSignal | None:
         row = self._conn.execute(
             'SELECT * FROM sigma_signals WHERE "master_mac"=? AND "port"=?',
@@ -130,8 +168,11 @@ class SigmaRegistry:
 
     @staticmethod
     def _row(r) -> SigmaSignal:
+        sid = r["signal_id"]
         return SigmaSignal(
             master_mac=r["master_mac"], port=r["port"],
-            signal_id=int(r["signal_id"]), published_name=r["published_name"],
+            signal_id=None if sid is None else int(sid),
+            published_name=r["published_name"],
             published_unit=r["published_unit"], machine_id=int(r["machine_id"]),
-            published_at=r["published_at"])
+            published_at=r["published_at"] or "",
+            type=r["type"] or "", iot_number=r["iot_number"] or "")
