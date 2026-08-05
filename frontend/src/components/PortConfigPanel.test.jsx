@@ -37,10 +37,12 @@ describe("Signal SIGMA block", () => {
     expect(iot.value).toBe("IOT-aa-X02");
   });
 
-  it("offers Autre and lets you enter a custom type", async () => {
+  it("lets you enter a custom type", async () => {
     render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     const type = await screen.findByLabelText("Type");
-    expect([...type.options].map((o) => o.textContent)).toContain("Autre");
+    const labels = [...type.options].map((o) => o.textContent);
+    expect(labels).not.toContain("Autre");
+    expect(labels).toContain("Type personnalisé…");
     fireEvent.change(type, { target: { value: "__custom__" } });
     const input = await screen.findByPlaceholderText("Saisir un type");
     fireEvent.change(input, { target: { value: "Humidité" } });
