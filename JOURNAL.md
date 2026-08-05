@@ -21,6 +21,39 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-05 — BUILT: port-config → SIGMA signal (draft + publish), all 4 tasks done
+
+Implemented the feature spec'd yesterday. Each IO-Link port can now become a typed SIGMA signal from the port panel. Plan: `docs/superpowers/plans/2026-08-05-port-config-sigma-signals.md`. Built test-first, 4 commits on `feat/remote-io-ifm-support` (537cd5d, f6425f8, 089f285, 3fb00b4). NOT pushed (Hicham pushes).
+
+- **Task 1 — registry** (`iolink/gateway/registry.py`): added `type`+`iot_number` columns (in-place PRAGMA migration), `signal_id` now nullable = draft(NULL)/published(set). `save_draft()` (refuses to overwrite a published row), `mark_published()`. `min_forwarded_upto()` filters `signal_id IS NOT NULL` so drafts never enter the forward path.
+- **Task 2 — `GET /api/sigma/machines`** (`iolink/api.py`): returns `{id, code, label}` **code-first** — user picks by machine Code (PET-01), app sends the numeric `machineId`. `[]` when SIGMA unconfigured/offline; no token leak.
+- **Task 3 — draft/publish endpoints**: `GET/POST …/ports/{port}/signal` (draft), `POST …/signal/publish` (dedupe on `(machineId, iotNumber, port)`, else `create_signal`, then lock). 409 unconfigured/already-published, 404 no-draft, 502 SIGMA error. `SignalDraftRequest{type,name,iotNumber,machineId,unit}`.
+- **Task 4 — frontend** (`PortConfigPanel.jsx` + `constants.js SIGNAL_TYPES` + `api.js` + `styles.css`): "Signal SIGMA" block below Mesure — Type dropdown, id IoT (auto-suggest `IOT-<mac>-X0n`, editable), Machine dropdown (code-first), read-only Port+Unité, "Enregistrer le signal" (draft) + confirmed "Créer le signal SIGMA" (permanent). Published port shows `Signal #N publié — verrouillé`.
+
+**Tests:** backend 463 passed / 2 skipped; frontend 49 passed. **Live-verified** in `demo.py` (which has real `secrets/sigma.json`): the block rendered, machine dropdown pulled the REAL 10 SIGMA machines, `/sigma/machines` + `/signal` both 200. Did NOT click publish (would create a permanent signal). The repeated `process-data?role=maintenance` 409s in the console are PRE-EXISTING (Mesure strip polling a demo port with no IODD), unrelated to this feature.
+
+**Design note (type):** send a RECOGNIZED type string (`Temperature`/`Pression`/`Vitesse`/`Courant`) — SIGMA's dashboard shows the stored type when recognized, else guesses from name+unit. Full canonical type list still deferred. `SIGNAL_TYPES` uses the confirmed set for now. See memory `sigma-signal-type-problem.md`.
+
+**Pending:** canonical type list; optional commit of the spec/plan (done as part of build? — plan committed, spec NOT yet committed); `git push`.
+
+### 2026-08-04 (pm) — SIGMA `type` finding + port-config signal-fields spec (IN PROGRESS, resume tomorrow)
+
+Working on a new feature: turn each **IO-Link port** into a properly-typed **SIGMA signal** from inside the port-config panel. Design brainstormed + spec written; implementation NOT started. Continue tomorrow inchallah.
+
+**KEY LIVE FINDING — the "Autre" / signal-`type` situation changed (verified against real SIGMA):**
+- SIGMA now **stores** `type` (the `machine-signals` model has a `type` column; POST accepts it, GET returns it). BETAP added it since the old note.
+- The dashboard **displays the stored `type` WHEN it is a recognized category** (e.g. `Temperature`, `Pression`, `Vitesse`); if `type` is null or a junk value it falls back to guessing from name+unit.
+- Proven by a controlled probe: created signal **id 86 `ZPROBE-TYPECHECK`** on PET-01 (machineId 40) with stored `type="Temperature"` but `unit="bar"` → the machine page renders it as **"Temperature"**, NOT the "Pression" the bar-guess would give. Our earlier 21 stress-test signals showed "Pression" only because they stored the junk value `type="telemetry"`.
+- **Consequence:** send an explicit recognized `type` on create and the dashboard is correct — no naming hacks. (id 86 is now a permanent extra test row on PET-01; can't delete. Pending: canonical list of recognized `type` strings — deferred by Hicham.)
+
+**Confirmed SIGMA create-signal contract** (what the app sends): `POST /api/production/machine-signals` with `{machineId, iotNumber, port, name, unit, type}` → returns the signal incl. `id`. This is the only NEW call the feature needs; login/machines/value-send already exist in `sigma_client.py`.
+
+**Design decisions locked (brainstorming):** fields per IO-Link port = `type` (dropdown, recognized categories), `name` (reuse existing), `iotNumber` (manual with auto-suggest `IOT-<master>-<port>`), `port` (auto), `unit` (from IODD), `machineId` (**per-port** machine, not per-master). Staged flow: save **draft** locally (editable) → explicit **"Créer le signal SIGMA"** publish (permanent, confirm dialog). Store drafts by extending `sigma_signals` with `type`+`iot_number` columns; empty `signal_id` = draft; forwarder must filter `signal_id IS NOT NULL`.
+
+**Spec written (approved by Hicham, NOT yet committed):** `docs/superpowers/specs/2026-08-04-port-config-sigma-signals-design.md`. It **supersedes** the per-port/publish parts of the P1 plan (`2026-07-31-sigma-gateway-p1.md` Tasks 3–5 — wrong `type="telemetry"` default, per-master machine) and reuses the built `sigma_client` + `registry`.
+
+**NEXT (tomorrow):** Hicham approved the UI placement (mockup shown: new "Signal SIGMA" block goes at the bottom of the IO-Link port panel, after "Mesure"). Remaining: (1) optionally commit the spec, (2) run the writing-plans skill to produce the step-by-step implementation plan, (3) build it. Memory `sigma-signal-type-problem.md` already updated with the corrected finding.
+
 ### 2026-08-04 — LIVE-VALIDATED: InfluxDB telemetry + SIGMA forwarding end-to-end
 
 First live validation of the telemetry pipeline against the real InfluxDB and the real SIGMA account. **It works end to end.**
