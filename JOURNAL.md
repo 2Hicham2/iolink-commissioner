@@ -34,7 +34,7 @@ More refinements to the port-config SIGMA signal block (same branch `feat/remote
 **Concept confirmed with Hicham (no code impact):** the app is **read + configure only** — it discovers/configures ports and reads values for SIGMA, it NEVER drives an actuator (that is the PLC's job). Configuring a port *as* DO is fine (config); driving the DO's value is not the app's role. Decision: **DO ports MAY become signals, but purely as read-only monitoring** of the output's current state — which is already how it works (collector reads High/Low, never writes).
 
 **OPEN / pending:**
-- **Empty unit on digital publish is UNVERIFIED** — a DI/DO signal publishes with `unit=""`; not confirmed whether SIGMA's `create_signal` accepts an empty unit. If it rejects, send a placeholder (e.g. `"0/1"`/`"bool"`) for digital. Check read-only before the first digital publish.
+- **RESOLVED 2026-08-06 — empty unit:** confirmed live that SIGMA REJECTS `unit=""` (`{"success":false,"message":"Field is required.","errors":{"unit":["Field is required."]}}`, nothing created). The digital-unit scheme (already in commit 8cc1ff1) handles it: TOR/État→`bool`, Comptage→`count` (editable). Added fix (846ccde): a custom digital type now defaults to `bool` (editable) instead of empty. Hicham chose to KEEP bool/count over switching to `0/1`. So digital publish sends a valid non-empty unit.
 - The **real publish test** (never actually clicked publish — would create a permanent signal).
 - Canonical recognized-`type` list still deferred (`Débit`, `TOR`, `État`, `Comptage`, custom strings may fall back to the dashboard's name+unit guess until confirmed).
 - `git push`.
