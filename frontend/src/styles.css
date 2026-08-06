@@ -456,3 +456,4 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .signal-actions { display: flex; gap: 8px; margin-top: 8px; }
 .signal-actions button { flex: 1; }
 .type-custom { margin-top: 6px; }
+.field input.signal-machine { color: var(--accent); font-weight: 500; }

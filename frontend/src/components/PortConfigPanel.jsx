@@ -383,7 +383,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
               <label className="field">
                 <span>Machine</span>
                 <input type="text" list="sigma-machines" value={machineText}
-                  placeholder="Rechercher une machine…"
+                  className="signal-machine" placeholder="Rechercher une machine…"
                   onChange={(e) => onMachineText(e.target.value)} />
                 <datalist id="sigma-machines">
                   {machines.map((m) => <option key={m.id} value={m.label}>{m.code}</option>)}
