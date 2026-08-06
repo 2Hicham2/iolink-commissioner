@@ -65,6 +65,18 @@ describe("Signal SIGMA block", () => {
     expect(screen.getByText("pcs")).toBeInTheDocument();
   });
 
+  it("gives a custom digital type an editable unit (never empty for SIGMA)", async () => {
+    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
+    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const type = await screen.findByLabelText("Type");
+    fireEvent.change(type, { target: { value: "__custom__" } });
+    fireEvent.change(await screen.findByPlaceholderText("Saisir un type"),
+      { target: { value: "Défaut moteur" } });
+    // The optional unit field appears (defaulting to bool), so the unit isn't empty.
+    expect(await screen.findByText("Unité (optionnel)")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/défaut : bool/)).toBeInTheDocument();
+  });
+
   it("selects a machine by clicking a suggestion", async () => {
     render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     const input = await screen.findByPlaceholderText("Rechercher une machine…");

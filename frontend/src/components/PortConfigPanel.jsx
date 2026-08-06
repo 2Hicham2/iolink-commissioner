@@ -81,18 +81,22 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // The unit a signal carries: the IODD/manual unit for IO-Link, none for a
   // digital on/off — never the stale °C default a digital port would otherwise show.
   // Which digital preset (if any) is selected — it carries the signal's default
-  // unit and whether the user may override it (only Comptage can).
+  // unit and whether the user may override it (Comptage can).
   const digitalDef = isDigital ? DIGITAL_SIGNAL_TYPES.find((t) => t.value === sigType) : null;
-  const isCountable = !!digitalDef?.editable;
+  // A typed custom digital type has no preset; give it a "bool" default and let
+  // the user edit it, so SIGMA's required unit is never empty for it either.
+  const isCustomDigital = isDigital && sigType && !digitalDef;
+  const digitalUnitDefault = digitalDef?.unit || "bool";
+  const unitEditable = !!digitalDef?.editable || isCustomDigital;
   // The unit a signal carries: the IODD/manual unit for IO-Link; for a digital
-  // signal, the preset's fixed default (TOR/État), or the user's optional entry
-  // for Comptage falling back to that default so SIGMA's required unit is never
-  // empty. A custom digital type has no preset, so no unit.
+  // signal, the preset's fixed default (TOR/État='bool', Comptage='count'), with
+  // the user's optional entry taking over for the editable ones — so SIGMA's
+  // required unit is never empty.
   const signalUnit = isIoLink
     ? (ioddUnit || unit)
-    : isCountable
-      ? (countUnit.trim() || digitalDef.unit)
-      : (digitalDef?.unit || "");
+    : unitEditable
+      ? (countUnit.trim() || digitalUnitDefault)
+      : digitalUnitDefault;
 
   // Cached identity is read on mount and whenever a different IO-Link port is
   // selected. Never on every render — that would defeat the whole point of a
@@ -435,11 +439,11 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                 )}
               </label>
 
-              {isCountable && (
+              {unitEditable && (
                 <label className="field">
                   <span>Unité (optionnel)</span>
                   <input type="text" value={countUnit} className="count-unit"
-                    placeholder={`ex. pcs, coups, cycles — défaut : ${digitalDef.unit}`}
+                    placeholder={`ex. pcs, coups, cycles — défaut : ${digitalUnitDefault}`}
                     onChange={(e) => setCountUnit(e.target.value)} />
                 </label>
               )}
