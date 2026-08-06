@@ -37,6 +37,17 @@ describe("Signal SIGMA block", () => {
     expect(iot.value).toBe("IOT-aa-X02");
   });
 
+  it("lets you type to search and pick a machine", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const input = await screen.findByPlaceholderText("Rechercher une machine…");
+    const publish = screen.getByRole("button", { name: /Créer le signal SIGMA/ });
+    expect(publish).toBeDisabled();                       // no machine chosen yet
+    fireEvent.change(input, { target: { value: "PET-01 — Pétrin L1" } });
+    expect(publish).not.toBeDisabled();                   // typed text resolved to an id
+    fireEvent.change(input, { target: { value: "PET" } }); // partial, not a real machine
+    expect(publish).toBeDisabled();
+  });
+
   it("lets you enter a custom type", async () => {
     render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     const type = await screen.findByLabelText("Type");

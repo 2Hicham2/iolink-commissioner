@@ -39,6 +39,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [sigType, setSigType] = useState(SIGNAL_TYPES[0].value);
   const [iotNumber, setIotNumber] = useState("");
   const [machineId, setMachineId] = useState("");
+  // What is typed in the searchable machine field; machineId is resolved from it.
+  const [machineText, setMachineText] = useState("");
   const [signalId, setSignalId] = useState(null);
   const [sigBusy, setSigBusy] = useState(false);
   const [sigError, setSigError] = useState("");
@@ -58,6 +60,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setSigType(SIGNAL_TYPES[0].value);
     setIotNumber("");
     setMachineId("");
+    setMachineText("");
     setSignalId(null);
     setSigError("");
     setDraftLoaded(false);
@@ -88,7 +91,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     (async () => {
       const ms = await api.sigmaMachines();
       if (cancelled) return;
-      setMachines(ms.ok && Array.isArray(ms.body) ? ms.body : []);
+      const list = ms.ok && Array.isArray(ms.body) ? ms.body : [];
+      setMachines(list);
       const sr = await api.getSignal(mac, port.port);
       if (cancelled) return;
       const sig = sr.ok ? sr.body : null;
@@ -96,6 +100,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         if (sig.type) { setSigType(sig.type); setDraftLoaded(true); }
         setIotNumber(sig.iotNumber || `IOT-${mac}-${designation}`);
         setMachineId(sig.machineId ?? "");
+        const m = list.find((x) => x.id === sig.machineId);
+        setMachineText(m ? m.label : "");
         setSignalId(sig.signalId ?? null);
       } else {
         setIotNumber(`IOT-${mac}-${designation}`);
@@ -145,6 +151,15 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   function onTypeChange(e) {
     const v = e.target.value;
     setSigType(v === CUSTOM_TYPE ? "" : v);   // "" -> the custom field opens
+  }
+
+  // The machine field is searchable: the user types (or picks a suggestion) and
+  // the numeric machineId is resolved from an exact code/label match, or cleared
+  // when the text matches no machine, so publish stays gated on a real choice.
+  function onMachineText(v) {
+    setMachineText(v);
+    const m = machines.find((x) => x.label === v || x.code === v);
+    setMachineId(m ? m.id : "");
   }
 
   async function saveSignal() {
@@ -367,10 +382,12 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
               <label className="field">
                 <span>Machine</span>
-                <select value={machineId} onChange={(e) => setMachineId(e.target.value)}>
-                  <option value="">— choisir —</option>
-                  {machines.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                </select>
+                <input type="text" list="sigma-machines" value={machineText}
+                  placeholder="Rechercher une machine…"
+                  onChange={(e) => onMachineText(e.target.value)} />
+                <datalist id="sigma-machines">
+                  {machines.map((m) => <option key={m.id} value={m.label}>{m.code}</option>)}
+                </datalist>
               </label>
 
               <div className="signal-readonly">
