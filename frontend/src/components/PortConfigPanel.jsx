@@ -69,6 +69,13 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   }, [port]);
 
   const isIoLink = cq === IOLINK;
+  // A DI/DO port carries no IODD and no unit, but it still produces a value
+  // (High/Low -> 1/0), so it can become a SIGMA signal just like an IO-Link one.
+  const isDigital = cq === "DI" || cq === "DO";
+  const showSignal = isIoLink || isDigital;
+  // The unit a signal carries: the IODD/manual unit for IO-Link, none for a
+  // digital on/off — never the stale °C default a digital port would otherwise show.
+  const signalUnit = isIoLink ? (ioddUnit || unit) : "";
 
   // Cached identity is read on mount and whenever a different IO-Link port is
   // selected. Never on every render — that would defeat the whole point of a
@@ -85,10 +92,11 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   }, [mac, port?.port, isIoLink]);
 
   // The machine list (for the picker) and any stored signal for this port, on
-  // the same trigger as the identity read: mount and each new IO-Link port.
+  // the same trigger as the identity read: mount and each new signal-capable
+  // (IO-Link or DI/DO) port.
   useEffect(() => {
     let cancelled = false;
-    if (!port || !isIoLink || !mac) return;
+    if (!port || !showSignal || !mac) return;
     const designation = `X${String(port.port).padStart(2, "0")}`;
     (async () => {
       const ms = await api.sigmaMachines();
@@ -110,7 +118,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [mac, port?.port, isIoLink]);
+  }, [mac, port?.port, showSignal]);
 
   // The IODD's unit implies the physical quantity, so the type follows it —
   // bar -> Pression, °C -> Température. Only for a fresh port (no saved draft
@@ -184,7 +192,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setSigBusy(true); setSigError("");
     try {
       const body = { type: sigType, name, iotNumber,
-                     machineId: Number(machineId), unit: ioddUnit || unit };
+                     machineId: Number(machineId), unit: signalUnit };
       const r = await api.saveSignalDraft(mac, port.port, body);
       if (!r.ok) setSigError(r.body?.detail || "erreur");
       return r.ok;
@@ -198,7 +206,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setSigBusy(true); setSigError("");
     try {
       const body = { type: sigType, name, iotNumber,
-                     machineId: Number(machineId), unit: ioddUnit || unit };
+                     machineId: Number(machineId), unit: signalUnit };
       const saved = await api.saveSignalDraft(mac, port.port, body);
       if (!saved.ok) { setSigError(saved.body?.detail || "erreur"); return; }
       const r = await api.publishSignal(mac, port.port);
@@ -368,10 +376,10 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         </div>
       )}
 
-      {/* The SIGMA signal this port becomes. A draft is edited freely here;
-          publishing is the one irreversible step (a signal cannot be renamed
-          or deleted), so a published port locks. */}
-      {isIoLink && (
+      {/* The SIGMA signal this port becomes — for IO-Link and for DI/DO ports
+          alike (a digital port publishes its High/Low as 1/0). A draft is edited
+          freely here; publishing is irreversible, so a published port locks. */}
+      {showSignal && (
         <div className="field signal-sigma">
           <span><Broadcast size={14} /> Signal SIGMA</span>
 
@@ -420,7 +428,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
               <div className="signal-readonly">
                 <span>Port <strong>{`X${String(port.port).padStart(2, "0")}`}</strong></span>
-                <span>Unité <strong>{ioddUnit || unit}</strong></span>
+                <span>Unité <strong>{signalUnit || "—"}</strong></span>
               </div>
 
               <div className="signal-actions">

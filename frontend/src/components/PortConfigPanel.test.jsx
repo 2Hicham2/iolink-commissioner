@@ -33,6 +33,15 @@ describe("Signal SIGMA block", () => {
     await waitFor(() => expect(screen.getByText(/PET-01/)).toBeInTheDocument());
   });
 
+  it("shows the Signal SIGMA block on a DI/DO port too", async () => {
+    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
+    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    expect(await screen.findByText("Signal SIGMA")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Rechercher une machine…")).toBeInTheDocument();
+    // A digital signal carries no unit.
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+
   it("selects a machine by clicking a suggestion", async () => {
     render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     const input = await screen.findByPlaceholderText("Rechercher une machine…");
