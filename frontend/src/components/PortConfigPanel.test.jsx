@@ -33,13 +33,36 @@ describe("Signal SIGMA block", () => {
     await waitFor(() => expect(screen.getByText(/PET-01/)).toBeInTheDocument());
   });
 
-  it("shows the Signal SIGMA block on a DI/DO port too", async () => {
+  it("shows the Signal SIGMA block on a DI/DO port too, with digital-only types", async () => {
     const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
     render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     expect(await screen.findByText("Signal SIGMA")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Rechercher une machine…")).toBeInTheDocument();
-    // A digital signal carries no unit.
-    expect(screen.getByText("—")).toBeInTheDocument();
+    // A digital signal carries a default unit (TOR/État → bool) so SIGMA's
+    // required unit is never empty.
+    expect(screen.getByText("bool")).toBeInTheDocument();
+    // Digital types only — no analog physical quantities.
+    const type = screen.getByLabelText("Type");
+    const labels = [...type.options].map((o) => o.textContent);
+    expect(labels).toContain("TOR (tout ou rien)");
+    expect(labels).toContain("Comptage");
+    expect(labels).not.toContain("Pression");
+    expect(labels).not.toContain("Température");
+  });
+
+  it("reveals an optional unit field only for Comptage, defaulting to count", async () => {
+    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
+    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const type = await screen.findByLabelText("Type");
+    // No optional-unit field for the default TOR.
+    expect(screen.queryByLabelText("Unité (optionnel)")).toBeNull();
+    fireEvent.change(type, { target: { value: "Comptage" } });
+    // The field appears and the read-only unit falls back to the default.
+    expect(screen.getByLabelText("Unité (optionnel)")).toBeInTheDocument();
+    expect(screen.getByText("count")).toBeInTheDocument();
+    // Typing a unit overrides the default.
+    fireEvent.change(screen.getByLabelText("Unité (optionnel)"), { target: { value: "pcs" } });
+    expect(screen.getByText("pcs")).toBeInTheDocument();
   });
 
   it("selects a machine by clicking a suggestion", async () => {

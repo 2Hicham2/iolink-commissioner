@@ -11,6 +11,17 @@ export const SIGNAL_TYPES = [
   { value: "Débit", label: "Débit" },
 ];
 
+// A DI/DO port is on/off, so its signal is a digital state — the analog types
+// above do not apply. These are offered instead on a digital port.
+// Digital (DI/DO) signal types. Each carries the unit sent to SIGMA, whose
+// `unit` field is required — so it is never empty. TOR/État are booleans
+// (bool); Comptage is a count whose unit the user may override (pcs, coups…).
+export const DIGITAL_SIGNAL_TYPES = [
+  { value: "TOR", label: "TOR (tout ou rien)", unit: "bool" },
+  { value: "État", label: "État", unit: "bool" },
+  { value: "Comptage", label: "Comptage", unit: "count", editable: true },
+];
+
 // The IODD unit implies the physical quantity, so the signal type can follow it
 // (bar -> Pression, °C -> Température). Returns a SIGNAL_TYPES value, or "" when
 // the unit maps to no known category so the manual choice stands.

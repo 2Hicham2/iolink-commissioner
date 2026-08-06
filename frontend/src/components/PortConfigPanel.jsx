@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw, Radio as Broadcast, UploadCloud } from "lucide-react";
-import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES, unitToType } from "../constants.js";
+import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES, DIGITAL_SIGNAL_TYPES, unitToType } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IoddManager from "./IoddManager.jsx";
@@ -37,6 +37,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // The SIGMA signal for this port: a local draft until published, then locked.
   const [machines, setMachines] = useState([]);
   const [sigType, setSigType] = useState(SIGNAL_TYPES[0].value);
+  // Optional unit for a Comptage signal (pcs, coups, cycles…); blank -> default.
+  const [countUnit, setCountUnit] = useState("");
   const [iotNumber, setIotNumber] = useState("");
   const [machineId, setMachineId] = useState("");
   // What is typed in the searchable machine field; machineId is resolved from it.
@@ -50,7 +52,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [draftLoaded, setDraftLoaded] = useState(false);
 
   useEffect(() => {
-    setCq(initialCq(port));
+    const initCq = initialCq(port);
+    setCq(initCq);
     setIq(initialIq(port));
     setName(port?.name || "");
     setUnit(port?.unit || UNITS[0]);
@@ -58,7 +61,9 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setIdentityRow(null);
     setPdStatus("");
     setIoddUnit("");
-    setSigType(SIGNAL_TYPES[0].value);
+    const digital = initCq === "DI" || initCq === "DO";
+    setSigType((digital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES)[0].value);
+    setCountUnit("");
     setIotNumber("");
     setMachineId("");
     setMachineText("");
@@ -75,7 +80,19 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const showSignal = isIoLink || isDigital;
   // The unit a signal carries: the IODD/manual unit for IO-Link, none for a
   // digital on/off — never the stale °C default a digital port would otherwise show.
-  const signalUnit = isIoLink ? (ioddUnit || unit) : "";
+  // Which digital preset (if any) is selected — it carries the signal's default
+  // unit and whether the user may override it (only Comptage can).
+  const digitalDef = isDigital ? DIGITAL_SIGNAL_TYPES.find((t) => t.value === sigType) : null;
+  const isCountable = !!digitalDef?.editable;
+  // The unit a signal carries: the IODD/manual unit for IO-Link; for a digital
+  // signal, the preset's fixed default (TOR/État), or the user's optional entry
+  // for Comptage falling back to that default so SIGMA's required unit is never
+  // empty. A custom digital type has no preset, so no unit.
+  const signalUnit = isIoLink
+    ? (ioddUnit || unit)
+    : isCountable
+      ? (countUnit.trim() || digitalDef.unit)
+      : (digitalDef?.unit || "");
 
   // Cached identity is read on mount and whenever a different IO-Link port is
   // selected. Never on every render — that would defeat the whole point of a
@@ -108,6 +125,10 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       const sig = sr.ok ? sr.body : null;
       if (sig) {
         if (sig.type) { setSigType(sig.type); setDraftLoaded(true); }
+        // Restore a Comptage draft's custom unit into its editable field; the
+        // fixed bool of TOR/État has no field and must not populate it.
+        const ddef = DIGITAL_SIGNAL_TYPES.find((t) => t.value === sig.type);
+        if (ddef?.editable && sig.unit) setCountUnit(sig.unit);
         setIotNumber(sig.iotNumber || `IOT-${mac}-${designation}`);
         setMachineId(sig.machineId ?? "");
         const m = list.find((x) => x.id === sig.machineId);
@@ -156,11 +177,25 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // The type is one of the presets, or a custom string the user typed. When it
   // is not a preset the dropdown shows "Type personnalisé…" and a text field.
   const CUSTOM_TYPE = "__custom__";
-  const isPresetType = SIGNAL_TYPES.some((t) => t.value === sigType);
+  // Analog physical types for IO-Link, digital state types for DI/DO.
+  const typeOptions = isDigital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES;
+  const isPresetType = typeOptions.some((t) => t.value === sigType);
 
   function onTypeChange(e) {
     const v = e.target.value;
     setSigType(v === CUSTOM_TYPE ? "" : v);   // "" -> the custom field opens
+  }
+
+  // Switching Pin 4 between an analog (IO-Link) and a digital (DI/DO) mode
+  // swaps which type list applies, so reset the type to the new list's default
+  // rather than leave a now-invalid one stranded in the custom field.
+  function onCqChange(e) {
+    const v = e.target.value;
+    const nowDigital = v === "DI" || v === "DO";
+    if (nowDigital !== isDigital && signalId == null) {
+      setSigType((nowDigital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES)[0].value);
+    }
+    setCq(v);
   }
 
   // The machine field is searchable: the user types (or picks a suggestion) and
@@ -250,7 +285,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
           <span className="pin-num">4</span>
           <span className="pin-label">Pin 4 — C/Q<span className="pin-sub">signal principal</span></span>
         </div>
-        <select value={cq} disabled={locked} onChange={(e) => setCq(e.target.value)}>
+        <select value={cq} disabled={locked} onChange={onCqChange}>
           {PIN4_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
         </select>
       </div>
@@ -390,7 +425,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
               <label className="field">
                 <span>Type</span>
                 <select value={isPresetType ? sigType : CUSTOM_TYPE} onChange={onTypeChange}>
-                  {SIGNAL_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  {typeOptions.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                   <option value={CUSTOM_TYPE}>Type personnalisé…</option>
                 </select>
                 {!isPresetType && (
@@ -399,6 +434,15 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                     onChange={(e) => setSigType(e.target.value)} />
                 )}
               </label>
+
+              {isCountable && (
+                <label className="field">
+                  <span>Unité (optionnel)</span>
+                  <input type="text" value={countUnit} className="count-unit"
+                    placeholder={`ex. pcs, coups, cycles — défaut : ${digitalDef.unit}`}
+                    onChange={(e) => setCountUnit(e.target.value)} />
+                </label>
+              )}
 
               <label className="field">
                 <span>id IoT</span>
