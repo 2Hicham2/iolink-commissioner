@@ -28,7 +28,19 @@ describe("Signal SIGMA block", () => {
   it("shows the block for an IO-Link port with the machine list", async () => {
     render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     expect(await screen.findByText("Signal SIGMA")).toBeInTheDocument();
+    // The suggestions render in a custom dropdown, shown once the field is focused.
+    fireEvent.focus(await screen.findByPlaceholderText("Rechercher une machine…"));
     await waitFor(() => expect(screen.getByText(/PET-01/)).toBeInTheDocument());
+  });
+
+  it("selects a machine by clicking a suggestion", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const input = await screen.findByPlaceholderText("Rechercher une machine…");
+    fireEvent.focus(input);
+    const opt = await screen.findByText(/PET-01 — Pétrin L1/);
+    fireEvent.mouseDown(opt);
+    fireEvent.click(opt);
+    expect(input.value).toBe("PET-01 — Pétrin L1");
   });
 
   it("auto-suggests id IoT as IOT-<mac>-<designation>", async () => {

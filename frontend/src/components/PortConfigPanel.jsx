@@ -41,6 +41,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [machineId, setMachineId] = useState("");
   // What is typed in the searchable machine field; machineId is resolved from it.
   const [machineText, setMachineText] = useState("");
+  const [machineOpen, setMachineOpen] = useState(false);   // the suggestion list
   const [signalId, setSignalId] = useState(null);
   const [sigBusy, setSigBusy] = useState(false);
   const [sigError, setSigError] = useState("");
@@ -61,6 +62,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setIotNumber("");
     setMachineId("");
     setMachineText("");
+    setMachineOpen(false);
     setSignalId(null);
     setSigError("");
     setDraftLoaded(false);
@@ -161,6 +163,22 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     const m = machines.find((x) => x.label === v || x.code === v);
     setMachineId(m ? m.id : "");
   }
+
+  function selectMachine(m) {
+    setMachineText(m.label);
+    setMachineId(m.id);
+    setMachineOpen(false);
+  }
+
+  // Suggestions: everything when the field is empty or already shows a chosen
+  // machine (so re-focusing lets you switch), otherwise a substring match on
+  // code + label.
+  const _q = machineText.trim().toLowerCase();
+  const _chosen = machines.find((m) => m.id === machineId);
+  const machineMatches =
+    (!_q || (_chosen && machineText === _chosen.label))
+      ? machines
+      : machines.filter((m) => `${m.code} ${m.label}`.toLowerCase().includes(_q));
 
   async function saveSignal() {
     setSigBusy(true); setSigError("");
@@ -380,15 +398,25 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                   onChange={(e) => setIotNumber(e.target.value)} />
               </label>
 
-              <label className="field">
+              <div className="field">
                 <span>Machine</span>
-                <input type="text" list="sigma-machines" value={machineText}
-                  className="signal-machine" placeholder="Rechercher une machine…"
-                  onChange={(e) => onMachineText(e.target.value)} />
-                <datalist id="sigma-machines">
-                  {machines.map((m) => <option key={m.id} value={m.label}>{m.code}</option>)}
-                </datalist>
-              </label>
+                <div className="machine-combo">
+                  <input type="text" value={machineText} className="signal-machine"
+                    placeholder="Rechercher une machine…"
+                    onChange={(e) => { onMachineText(e.target.value); setMachineOpen(true); }}
+                    onFocus={() => setMachineOpen(true)}
+                    onBlur={() => setTimeout(() => setMachineOpen(false), 120)} />
+                  {machineOpen && machineMatches.length > 0 && (
+                    <ul className="machine-list">
+                      {machineMatches.map((m) => (
+                        <li key={m.id} className={m.id === machineId ? "active" : ""}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => selectMachine(m)}>{m.label}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
 
               <div className="signal-readonly">
                 <span>Port <strong>{`X${String(port.port).padStart(2, "0")}`}</strong></span>

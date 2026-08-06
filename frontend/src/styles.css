@@ -457,3 +457,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .signal-actions button { flex: 1; }
 .type-custom { margin-top: 6px; }
 .field input.signal-machine { color: var(--accent); font-weight: 500; }
+.machine-combo { position: relative; }
+.machine-list {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
+  margin: 0; padding: 4px; list-style: none;
+  background: var(--card); border: 1px solid var(--line-strong); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(21, 32, 58, 0.14);
+  max-height: 240px; overflow-y: auto;
+}
+.machine-list li {
+  padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; color: var(--text);
+}
+.machine-list li:hover, .machine-list li.active { background: #EEF0FE; color: var(--accent); }
