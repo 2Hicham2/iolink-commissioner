@@ -357,9 +357,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                     placeholder="Saisir un type"
                     onChange={(e) => setSigType(e.target.value)} />
                 )}
-                {isPresetType && ioddUnit && unitToType(ioddUnit) && !draftLoaded && (
-                  <span className="field-note">déduit de l'unité IODD ({ioddUnit})</span>
-                )}
               </label>
 
               <label className="field">
