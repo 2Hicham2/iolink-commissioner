@@ -21,6 +21,24 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-06 — Signal block polish: searchable machine picker + DI/DO signals
+
+More refinements to the port-config SIGMA signal block (same branch `feat/remote-io-ifm-support`, NOT pushed). Commits: 05e31da, 336afe1, 8edce08, 3ec7f9b, 8cc1ff1. Frontend tests: 61 passed. Verified live in `demo.py` (Hicham's own instance on :8099, which has real `secrets/sigma.json` so the machine list is the real 10 SIGMA machines).
+
+- **Searchable/typable Machine field** (05e31da): replaced the `<select>` with a text input; a `machineText` state holds what's typed and `onMachineText` resolves the numeric `machineId` by exact code/label match (so publish stays gated on a real machine). Load effect now sets `machineText` to the chosen machine's label when a draft loads.
+- **Brand-colored Machine text** (336afe1): the typed machine renders in the app accent `#3743F6` (was near-black `--text`). Needed a specificity bump — `.field input.signal-machine` (the shared `.field input` rule was overriding a plain `.signal-machine`).
+- **Custom app-styled machine dropdown** (8edce08): the native `<datalist>` popup rendered in the OS **dark** style and can't be CSS-styled, so it clashed. Replaced it with a controlled suggestion list — `machineOpen` state, `.machine-combo`/`.machine-list` CSS (white card, hairline border, indigo hover), substring filter on code+label (`machineMatches`), `onMouseDown preventDefault` + `onClick` to select, blur-close on a 120ms timeout so a click registers.
+- **DI/DO ports can become SIGMA signals** (3ec7f9b): the block was gated to IO-Link only; now `showSignal = isIoLink || isDigital` (`isDigital = cq==='DI'||cq==='DO'`). The machine/signal load effect runs for signal-capable ports (dep changed `isIoLink`→`showSignal`). A digital signal carries **no unit** — `signalUnit = isIoLink ? (ioddUnit||unit) : ""` (shown as "—"), used in save/publish so a digital port never sends the stale °C default. Identity/ISDU effect stays IO-Link only.
+- **Digital-only types on DI/DO** (8cc1ff1): new `DIGITAL_SIGNAL_TYPES` in `constants.js` = TOR / État / Comptage. `typeOptions = isDigital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES`; `isPresetType` checks the active list. `onCqChange` swaps the type list AND resets the default when Pin 4 flips between an analog and a digital mode (unless published); the reset effect also picks the default by the port's initial mode. "Type personnalisé…" stays on both.
+
+**Concept confirmed with Hicham (no code impact):** the app is **read + configure only** — it discovers/configures ports and reads values for SIGMA, it NEVER drives an actuator (that is the PLC's job). Configuring a port *as* DO is fine (config); driving the DO's value is not the app's role. Decision: **DO ports MAY become signals, but purely as read-only monitoring** of the output's current state — which is already how it works (collector reads High/Low, never writes).
+
+**OPEN / pending:**
+- **Empty unit on digital publish is UNVERIFIED** — a DI/DO signal publishes with `unit=""`; not confirmed whether SIGMA's `create_signal` accepts an empty unit. If it rejects, send a placeholder (e.g. `"0/1"`/`"bool"`) for digital. Check read-only before the first digital publish.
+- The **real publish test** (never actually clicked publish — would create a permanent signal).
+- Canonical recognized-`type` list still deferred (`Débit`, `TOR`, `État`, `Comptage`, custom strings may fall back to the dashboard's name+unit guess until confirmed).
+- `git push`.
+
 ### 2026-08-05 (pm) — Signal-type refinements: auto-type from IODD, Débit, custom type
 
 Follow-on polish to the port-config SIGMA signal feature (same branch `feat/remote-io-ifm-support`, NOT pushed). Commits: 073a71d, edd7b00, d9d8367, ec65e45, c954509.
