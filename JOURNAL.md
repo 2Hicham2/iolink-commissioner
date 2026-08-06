@@ -21,6 +21,21 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-05 (pm) — Signal-type refinements: auto-type from IODD, Débit, custom type
+
+Follow-on polish to the port-config SIGMA signal feature (same branch `feat/remote-io-ifm-support`, NOT pushed). Commits: 073a71d, edd7b00, d9d8367, ec65e45, c954509.
+
+- **Auto-type from the IODD** (073a71d): the `Type` dropdown now auto-selects from the decoded IODD unit via `unitToType()` in `constants.js` — bar/MPa/kPa/psi→Pression, °C/°F/K→Température, rpm/m/s/Hz→Vitesse, A/mA→Courant. Only for a fresh port (a saved draft's type wins) and never once published; effect keyed on `ioddUnit`, so a manual override sticks. The **Unité** already auto-fills from the IODD (`ioddUnit` locks the field, "d'après l'IODD du capteur") — confirmed, was already built.
+- **Débit added** (edd7b00): new `Débit` type + flow-unit mapping (l/min, l/h, m³/h, l/s, gpm → Débit).
+- **Custom type** (d9d8367, then ec65e45): added a "Type personnalisé…" option that reveals a free-text field so any category can be sent; publish disabled while type is empty. Added then **removed** "Autre" per request — the custom entry covers it.
+- **Removed the "déduit de l'unité IODD (bar)" helper line** under Type (c954509) per request — the auto-fill stays, just without the caption.
+
+**LIVE VERIFICATION method that works in the demo:** the demo's **port 2 (X02) is a real PN7070/PN7570 pressure sensor** (`demo.py read_process_data` returns a 0..420 sweep). Install its IODD by POSTing the zip to the running server: `curl -X POST --data-binary @docs/iodd-samples/ifm-00018F_V104326821-20140909-IODD1.1.zip http://localhost:8099/api/iodd` (raw body, not multipart). Then X02 decodes to bar → Unité locks to bar → Type auto-selects Pression. NOTE: `demo.py` wipes its temp DB on every restart, so the IODD must be re-uploaded after each server start. Port 1 (X01, TA2105) has no IODD and stays manual.
+
+**Tests:** frontend 57 passed (added `constants.test.js` for `unitToType` + PortConfigPanel cases); backend still 463/2-skip. Verified live on X02.
+
+**Still pending:** the canonical recognized-`type` list (deferred — `Débit`/custom strings may fall back to the dashboard's name+unit guess until confirmed); the **real publish test** (set up a clean draft on X02, never clicked publish); `git push`.
+
 ### 2026-08-05 — BUILT: port-config → SIGMA signal (draft + publish), all 4 tasks done
 
 Implemented the feature spec'd yesterday. Each IO-Link port can now become a typed SIGMA signal from the port panel. Plan: `docs/superpowers/plans/2026-08-05-port-config-sigma-signals.md`. Built test-first, 4 commits on `feat/remote-io-ifm-support` (537cd5d, f6425f8, 089f285, 3fb00b4). NOT pushed (Hicham pushes).
