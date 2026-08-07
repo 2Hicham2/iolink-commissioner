@@ -109,9 +109,14 @@ class Collector:
         # One moment for the whole sweep. The app sets the time because device
         # clocks drift and are often unset (spec 6).
         time_ns = int(self._clock() * 1_000_000_000)
-        points = (self._digital_points(master, time_ns)
-                  if master.kind == "remote_io"
-                  else self._analog_points(master, time_ns))
+        if master.kind == "remote_io":
+            points = self._digital_points(master, time_ns)
+        else:
+            # A master carries both kinds: analog IO-Link ports AND its own DI
+            # ports (Pin 4 DI). IO-Link ports read valueless in read_ports, so
+            # the digital pass emits only the DI ports — no double-count.
+            points = (self._analog_points(master, time_ns)
+                      + self._digital_points(master, time_ns))
         self._influx.write(points)
         return len(points)
 

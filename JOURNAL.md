@@ -21,6 +21,17 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-07 (pm-2) — Master Pin 4 DI collected end-to-end (close the digital gap)
+
+Decision (with Hicham, after a long hardware discussion): **finish the master for Pin 4 only, end-to-end.** Pin 2 as a second signal stays a MODULE concern — the master driver reads one value per connector, and reading Pin 2 (I/Q) separately is per-brand and unverifiable on Hicham's blocked Wellauto master. So the master owns Pin 4 (IO-Link or a single DI); the module owns multi-sensor connectors. Branch `feat/remote-io-ifm-support`, NOT pushed. TDD. 466 backend tests pass.
+
+- **The gap found:** `collector.collect_once` did analog **XOR** digital by device kind — a master ran `_analog_points` only, which skips non-IO-Link ports. So a Pin 4 DI signal created in the UI would exist in SIGMA but **never receive values**. (Forwarder is value-agnostic; driver `_read_master` already returns High/Low for DI; UI already built — the collector was the only gap.)
+- **Fix** (`iolink/gateway/collector.py`): a master now collects **analog + digital** (`_analog_points(...) + _digital_points(...)`). IO-Link ports read valueless via `read_ports`, so the digital pass emits only the DI ports — no double-count (asserted in a test). Module path unchanged.
+- **Tests** (`tests/test_collector.py`): added `read_ports`/`di`/`iolink` to the fake driver + `set_di` helper; 3 new tests — master DI → digital 1/0 point alongside analog (no double-write of the IO-Link port), published DI carries its signal_id, Low → 0.0. RED verified (X03 point missing) before GREEN.
+- **Demo** (`demo.py read_ports`): a DI port now returns a live toggling High/Low (phase-shifted per port), like the analog pressure sweep — so the digital path has something visibly changing; also lights the connector's live DI LED. **Live-proven:** X03 set to DI toggled `Low→Low→High` via `GET /api/masters/{mac}/ports`.
+- **Not observable here:** Hicham's demo has influx+sigma *configured* but InfluxDB currently reads `unreachable`, so the live Influx→SIGMA hop can't be watched from this session; that + the permanent publish are Hicham's to trigger. Code path proven by tests.
+- **Boundary:** Pin 2 on the master remains out of scope (per-brand driver work); revisit only if a target master is confirmed to expose the I/Q input.
+
 ### 2026-08-07 (pm) — Drop DO entirely; DI signal type is Comptage-only
 
 Direction change from Hicham: **focus on sensors**. A sensor is DI or IO-Link, never DO (DO drives actuators — the PLC's job). So we removed DO from the product and slimmed the DI signal type. Branch `feat/remote-io-ifm-support`, NOT pushed. Frontend tests: 62 passing. Verified live in `demo.py` on :8099.

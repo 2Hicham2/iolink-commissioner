@@ -50,6 +50,8 @@ class FakeDriver:
     def __init__(self):
         self.pdin = {}            # port -> raw bytes
         self.errors = {}          # port -> status to raise
+        self.di = {}              # port -> bool, live DI state read via read_ports
+        self.iolink = set()       # ports returned valueless (value is process data)
         self.caps = {"can_read_isdu": True, "can_read_pdin": True}
 
     def capabilities(self):
@@ -62,6 +64,16 @@ class FakeDriver:
         if port in self.errors:
             raise DriverError(self.errors[port])
         return self.pdin.get(port, b"")
+
+    def read_ports(self, ip):
+        # IO-Link ports come back valueless (their reading is process data); a
+        # DI port carries its live High/Low, the same shape a real master gives.
+        ports = [PortInfo(port=p, mode="IO-Link", value="")
+                 for p in sorted(self.iolink)]
+        for p, on in sorted(self.di.items()):
+            ports.append(PortInfo(port=p, mode="DI",
+                                  value="High" if on else "Low"))
+        return ports
 
 
 class FakeInflux:
@@ -103,6 +115,9 @@ class Env:
 
     def raise_error(self, port):
         self.driver.errors[port] = "iot_timeout"
+
+    def set_di(self, port, on=True):
+        self.driver.di[port] = on
 
 
 @pytest.fixture
@@ -208,3 +223,38 @@ def test_a_digital_channel_is_written_as_one_or_zero_without_a_unit(tmp_path):
 def test_designation_labels_each_device_kind():
     assert designation("iolink_master", 2) == "X02"
     assert designation("remote_io", 3) == "CH03"
+
+
+# --- a master's own DI ports (Pin 4 DI) --------------------------------------
+
+def test_a_master_also_collects_its_di_ports_as_digital_points(env):
+    """A master's Pin 4 DI must reach InfluxDB as a 1/0 digital point, alongside
+    its analog IO-Link ports — today it is dropped (masters only collect analog)."""
+    env.inv.upsert_port(Port(master_mac="aa", port=3, mode="DI"))
+    env.driver.iolink = {2}                    # X02 IO-Link, valueless via read_ports
+    env.set_raw(2, 300)                         # X02 analog -> 3.0 bar
+    env.set_di(3, True)                         # X03 DI -> High
+    env.collector.collect_once("aa")
+    analog = env.influx.written_for("X02")
+    digital = env.influx.written_for("X03")
+    assert analog.value == 3.0 and analog.tags["kind"] == "analog"
+    assert digital is not None, "master DI port was not collected"
+    assert digital.value == 1.0
+    assert digital.tags["kind"] == "digital" and digital.tags["unit"] == ""
+    # The IO-Link port must not be double-written by the digital path.
+    assert sum(1 for p in env.influx.points if p.tags["port"] == "X02") == 1
+
+
+def test_a_master_di_port_carries_its_signal_id_when_published(env):
+    env.inv.upsert_port(Port(master_mac="aa", port=3, mode="DI"))
+    env.registry.upsert(_sig("X03", 77))
+    env.set_di(3, True)
+    env.collector.collect_once("aa")
+    assert env.influx.written_for("X03").tags["signal_id"] == "77"
+
+
+def test_a_master_di_port_reading_low_is_written_as_zero(env):
+    env.inv.upsert_port(Port(master_mac="aa", port=3, mode="DI"))
+    env.set_di(3, False)                        # X03 DI -> Low
+    env.collector.collect_once("aa")
+    assert env.influx.written_for("X03").value == 0.0

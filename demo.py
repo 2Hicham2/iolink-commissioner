@@ -118,10 +118,21 @@ class FakeVendor:
     def read_ports(self, ip):
         n = PORTS_BY_IP.get(ip, 8)
         devs = {1: "TA2105 température", 2: "PN7070 pression"}
-        return [PortInfo(
-            port=i, connected_device=devs.get(i, ""),
-            mode=self._modes.get((ip, i), "IO-Link" if i in devs else "Disabled"),
-            name=self._names.get((ip, i), "")) for i in range(1, n + 1)]
+        ports = []
+        for i in range(1, n + 1):
+            mode = self._modes.get((ip, i),
+                                   "IO-Link" if i in devs else "Disabled")
+            # A DI port shows a live, slowly toggling High/Low so the digital
+            # collection path has something visibly changing to forward — the
+            # counterpart to the analog pressure sweep. Phase-shifted per port
+            # so several DI ports don't switch in lockstep.
+            value = ""
+            if mode == "DI":
+                value = "High" if int(time.monotonic() / 3 + i) % 2 == 0 else "Low"
+            ports.append(PortInfo(
+                port=i, connected_device=devs.get(i, ""), mode=mode,
+                name=self._names.get((ip, i), ""), value=value))
+        return ports
 
     def write_port_mode(self, ip, port, mode):
         self._modes[(ip, port)] = mode
