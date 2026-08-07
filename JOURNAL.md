@@ -21,6 +21,14 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-07 — DO signal name auto-fills from the port designation
+
+Small UX addition on the DI/DO signal block (branch `feat/remote-io-ifm-support`, NOT pushed). Frontend tests: 11 in PortConfigPanel.test.jsx passing (added 2). Verified live in Hicham's `demo.py` on :8099.
+
+- **Rationale (decided with Hicham):** for a **DO** port we still keep the full SIGMA config (type/idIoT/machine/unit) — SIGMA requires them and a value with no machine is an orphan. But a DO monitors an actuator whose name is rarely meaningful, so we remove the last bit of friction by defaulting the signal **name** to the port designation. **DI stays empty** (a sensor deserves a real label typed by the user).
+- **Impl** (`frontend/src/components/PortConfigPanel.jsx`): `digitalName(mode, portNum)` → `"DO X03"`, and `initialName(port)` (default only when mode is DO and no stored name). New `autoName` state flags an auto-generated name so it follows the mode: switching **to** DO fills `DO X0n` (unless a name was hand-typed), switching **away** from DO drops an auto name so it never lingers on a DI/IO-Link port; any manual edit clears the flag and the name then sticks.
+- **Live proof:** X03 → DO shows name `DO X03`, Type `TOR`, unit `bool`; flipping X03 → DI clears the name to empty. `served/` rebuilt.
+
 ### 2026-08-06 — Signal block polish: searchable machine picker + DI/DO signals
 
 More refinements to the port-config SIGMA signal block (same branch `feat/remote-io-ifm-support`, NOT pushed). Commits: 05e31da, 336afe1, 8edce08, 3ec7f9b, 8cc1ff1. Frontend tests: 61 passed. Verified live in `demo.py` (Hicham's own instance on :8099, which has real `secrets/sigma.json` so the machine list is the real 10 SIGMA machines).

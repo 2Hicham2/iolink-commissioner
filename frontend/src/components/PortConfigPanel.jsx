@@ -18,10 +18,24 @@ function initialIq(port) {
   return IQ_VALUES.includes(port?.pin2) ? port.pin2 : "DI";
 }
 
+// A DO port monitors an actuator whose name is rarely meaningful, so its signal
+// name defaults to the port designation (DO X03) — the user need only pick the
+// machine. DI (a sensor) keeps an empty name so a real sensor label is entered.
+function digitalName(mode, portNum) {
+  return `${mode} X${String(portNum).padStart(2, "0")}`;
+}
+function initialName(port) {
+  if (port?.name) return port.name;
+  return initialCq(port) === "DO" ? digitalName("DO", port.port) : "";
+}
+
 export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [cq, setCq] = useState(initialCq(port));
   const [iq, setIq] = useState(initialIq(port));
-  const [name, setName] = useState(port?.name || "");
+  const [name, setName] = useState(initialName(port));
+  // True while `name` holds an auto-generated DO default, so switching mode may
+  // replace or drop it; a manual edit clears the flag and the name then stays.
+  const [autoName, setAutoName] = useState(!port?.name && initialCq(port) === "DO");
   const [unit, setUnit] = useState(port?.unit || UNITS[0]);
   const [busy, setBusy] = useState(false);
   const [identityRow, setIdentityRow] = useState(null);
@@ -55,7 +69,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     const initCq = initialCq(port);
     setCq(initCq);
     setIq(initialIq(port));
-    setName(port?.name || "");
+    setName(initialName(port));
+    setAutoName(!port?.name && initCq === "DO");
     setUnit(port?.unit || UNITS[0]);
     setIdentityError("");
     setIdentityRow(null);
@@ -199,6 +214,17 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     if (nowDigital !== isDigital && signalId == null) {
       setSigType((nowDigital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES)[0].value);
     }
+    // A DO port defaults its signal name to the designation; leaving DO drops an
+    // auto name so it never lingers on a DI/IO-Link port. A hand-typed name stays.
+    if (signalId == null) {
+      if (v === "DO" && (autoName || !name.trim())) {
+        setName(digitalName("DO", port.port));
+        setAutoName(true);
+      } else if (v !== "DO" && autoName) {
+        setName("");
+        setAutoName(false);
+      }
+    }
     setCq(v);
   }
 
@@ -314,7 +340,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
       <label className="field">
         <span>Nom du port</span>
-        <input type="text" value={name} onChange={(e) => setName(e.target.value)}
+        <input type="text" value={name}
+          onChange={(e) => { setName(e.target.value); setAutoName(false); }}
           placeholder="ex. Température convoyeur"
           onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
       </label>

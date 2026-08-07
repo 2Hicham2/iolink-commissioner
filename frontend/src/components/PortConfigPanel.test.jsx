@@ -50,6 +50,20 @@ describe("Signal SIGMA block", () => {
     expect(labels).not.toContain("Température");
   });
 
+  it("auto-fills the name from the port designation on a DO port", async () => {
+    const doPort = { port: 3, mode: "DO", connected_device: null, name: "", pin2: "DO" };
+    render(<PortConfigPanel port={doPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const nameInput = await screen.findByLabelText("Nom du port");
+    expect(nameInput.value).toBe("DO X03");
+  });
+
+  it("does not auto-fill the name on a DI port (a sensor keeps its own label)", async () => {
+    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
+    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const nameInput = await screen.findByLabelText("Nom du port");
+    expect(nameInput.value).toBe("");
+  });
+
   it("reveals an optional unit field only for Comptage, defaulting to count", async () => {
     const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
     render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
