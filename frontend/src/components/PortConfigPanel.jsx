@@ -18,24 +18,10 @@ function initialIq(port) {
   return IQ_VALUES.includes(port?.pin2) ? port.pin2 : "DI";
 }
 
-// A DO port monitors an actuator whose name is rarely meaningful, so its signal
-// name defaults to the port designation (DO X03) — the user need only pick the
-// machine. DI (a sensor) keeps an empty name so a real sensor label is entered.
-function digitalName(mode, portNum) {
-  return `${mode} X${String(portNum).padStart(2, "0")}`;
-}
-function initialName(port) {
-  if (port?.name) return port.name;
-  return initialCq(port) === "DO" ? digitalName("DO", port.port) : "";
-}
-
 export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [cq, setCq] = useState(initialCq(port));
   const [iq, setIq] = useState(initialIq(port));
-  const [name, setName] = useState(initialName(port));
-  // True while `name` holds an auto-generated DO default, so switching mode may
-  // replace or drop it; a manual edit clears the flag and the name then stays.
-  const [autoName, setAutoName] = useState(!port?.name && initialCq(port) === "DO");
+  const [name, setName] = useState(port?.name || "");
   const [unit, setUnit] = useState(port?.unit || UNITS[0]);
   const [busy, setBusy] = useState(false);
   const [identityRow, setIdentityRow] = useState(null);
@@ -69,14 +55,13 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     const initCq = initialCq(port);
     setCq(initCq);
     setIq(initialIq(port));
-    setName(initialName(port));
-    setAutoName(!port?.name && initCq === "DO");
+    setName(port?.name || "");
     setUnit(port?.unit || UNITS[0]);
     setIdentityError("");
     setIdentityRow(null);
     setPdStatus("");
     setIoddUnit("");
-    const digital = initCq === "DI" || initCq === "DO";
+    const digital = initCq === "DI";
     setSigType((digital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES)[0].value);
     setCountUnit("");
     setIotNumber("");
@@ -89,9 +74,9 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   }, [port]);
 
   const isIoLink = cq === IOLINK;
-  // A DI/DO port carries no IODD and no unit, but it still produces a value
+  // A DI port carries no IODD and no unit, but it still produces a value
   // (High/Low -> 1/0), so it can become a SIGMA signal just like an IO-Link one.
-  const isDigital = cq === "DI" || cq === "DO";
+  const isDigital = cq === "DI";
   const showSignal = isIoLink || isDigital;
   // The unit a signal carries: the IODD/manual unit for IO-Link, none for a
   // digital on/off — never the stale °C default a digital port would otherwise show.
@@ -104,9 +89,8 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const digitalUnitDefault = digitalDef?.unit || "bool";
   const unitEditable = !!digitalDef?.editable || isCustomDigital;
   // The unit a signal carries: the IODD/manual unit for IO-Link; for a digital
-  // signal, the preset's fixed default (TOR/État='bool', Comptage='count'), with
-  // the user's optional entry taking over for the editable ones — so SIGMA's
-  // required unit is never empty.
+  // signal, the preset's default (Comptage='count'), with the user's optional
+  // entry taking over when editable — so SIGMA's required unit is never empty.
   const signalUnit = isIoLink
     ? (ioddUnit || unit)
     : unitEditable
@@ -129,7 +113,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
   // The machine list (for the picker) and any stored signal for this port, on
   // the same trigger as the identity read: mount and each new signal-capable
-  // (IO-Link or DI/DO) port.
+  // (IO-Link or DI) port.
   useEffect(() => {
     let cancelled = false;
     if (!port || !showSignal || !mac) return;
@@ -144,8 +128,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       const sig = sr.ok ? sr.body : null;
       if (sig) {
         if (sig.type) { setSigType(sig.type); setDraftLoaded(true); }
-        // Restore a Comptage draft's custom unit into its editable field; the
-        // fixed bool of TOR/État has no field and must not populate it.
+        // Restore a Comptage draft's custom unit into its editable field.
         const ddef = DIGITAL_SIGNAL_TYPES.find((t) => t.value === sig.type);
         if (ddef?.editable && sig.unit) setCountUnit(sig.unit);
         setIotNumber(sig.iotNumber || `IOT-${mac}-${designation}`);
@@ -196,7 +179,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // The type is one of the presets, or a custom string the user typed. When it
   // is not a preset the dropdown shows "Type personnalisé…" and a text field.
   const CUSTOM_TYPE = "__custom__";
-  // Analog physical types for IO-Link, digital state types for DI/DO.
+  // Analog physical types for IO-Link, digital state types for DI.
   const typeOptions = isDigital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES;
   const isPresetType = typeOptions.some((t) => t.value === sigType);
 
@@ -205,25 +188,14 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setSigType(v === CUSTOM_TYPE ? "" : v);   // "" -> the custom field opens
   }
 
-  // Switching Pin 4 between an analog (IO-Link) and a digital (DI/DO) mode
+  // Switching Pin 4 between an analog (IO-Link) and a digital (DI) mode
   // swaps which type list applies, so reset the type to the new list's default
   // rather than leave a now-invalid one stranded in the custom field.
   function onCqChange(e) {
     const v = e.target.value;
-    const nowDigital = v === "DI" || v === "DO";
+    const nowDigital = v === "DI";
     if (nowDigital !== isDigital && signalId == null) {
       setSigType((nowDigital ? DIGITAL_SIGNAL_TYPES : SIGNAL_TYPES)[0].value);
-    }
-    // A DO port defaults its signal name to the designation; leaving DO drops an
-    // auto name so it never lingers on a DI/IO-Link port. A hand-typed name stays.
-    if (signalId == null) {
-      if (v === "DO" && (autoName || !name.trim())) {
-        setName(digitalName("DO", port.port));
-        setAutoName(true);
-      } else if (v !== "DO" && autoName) {
-        setName("");
-        setAutoName(false);
-      }
     }
     setCq(v);
   }
@@ -340,8 +312,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
       <label className="field">
         <span>Nom du port</span>
-        <input type="text" value={name}
-          onChange={(e) => { setName(e.target.value); setAutoName(false); }}
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)}
           placeholder="ex. Température convoyeur"
           onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
       </label>
@@ -442,7 +413,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         </div>
       )}
 
-      {/* The SIGMA signal this port becomes — for IO-Link and for DI/DO ports
+      {/* The SIGMA signal this port becomes — for IO-Link and for DI ports
           alike (a digital port publishes its High/Low as 1/0). A draft is edited
           freely here; publishing is irreversible, so a published port locks. */}
       {showSignal && (

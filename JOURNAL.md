@@ -21,6 +21,17 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-07 (pm) — Drop DO entirely; DI signal type is Comptage-only
+
+Direction change from Hicham: **focus on sensors**. A sensor is DI or IO-Link, never DO (DO drives actuators — the PLC's job). So we removed DO from the product and slimmed the DI signal type. Branch `feat/remote-io-ifm-support`, NOT pushed. Frontend tests: 62 passing. Verified live in `demo.py` on :8099.
+
+- **Removed DO** from `PIN4_MODES` and `PIN2_MODES` (`frontend/src/constants.js`) — Pin 4 = {IO-Link, DI, Désactivé}, Pin 2 = {DI, Désactivé}. Simplified `portLed`/`portSub` to DI-only. Module (remote-I/O) UI was already DI-only (input-only device, no mode selector), so nothing to remove there. Backend/drivers left permissive re: a stored "DO" (defensive, unreachable from the UI now) — not worth risky backend surgery.
+- **DI type = Comptage only:** `DIGITAL_SIGNAL_TYPES` trimmed to just `{value:"Comptage", unit:"count", editable:true}` (dropped TOR/État). So a DI port defaults to Comptage → unit `count` (editable, e.g. pcs/coups), with "Type personnalisé…" still available as an escape hatch. SIGMA's required unit is never empty.
+- **This supersedes the auto-fill DO-name feature** from the earlier 2026-08-07 entry below: that logic (`digitalName`/`initialName`/`autoName`) was DO-specific and has been removed. DI keeps a plain user-typed name.
+- **`PortConfigPanel.jsx`:** `isDigital = cq === "DI"`; reset/onCqChange digital checks drop DO; removed the autoName machinery. Tests updated (removed the two DO/DI auto-name tests; the digital-types test now asserts Comptage-only + no TOR/État/analog; the unit test asserts the optional field shows by default at `count`).
+- **Live proof:** X03 → Pin4 options {IO-Link, DI, Désactivé}; Pin2 {DI, Désactivé}; DI Type list {Comptage, Type personnalisé…}, default Comptage, unit `count`, optional-unit field visible. `served/` rebuilt.
+- **Next (agreed):** add the Signal SIGMA block to `DiChannelPanel` so a **module** DI channel (incl. the Pin-2 half of a connector, which the remote-I/O driver already reads) becomes its own SIGMA signal — reusing this digital-signal logic. Master Pin 2 stays out of scope (per-brand driver work).
+
 ### 2026-08-07 — DO signal name auto-fills from the port designation
 
 Small UX addition on the DI/DO signal block (branch `feat/remote-io-ifm-support`, NOT pushed). Frontend tests: 11 in PortConfigPanel.test.jsx passing (added 2). Verified live in Hicham's `demo.py` on :8099.

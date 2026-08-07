@@ -11,14 +11,12 @@ export const SIGNAL_TYPES = [
   { value: "Débit", label: "Débit" },
 ];
 
-// A DI/DO port is on/off, so its signal is a digital state — the analog types
-// above do not apply. These are offered instead on a digital port.
-// Digital (DI/DO) signal types. Each carries the unit sent to SIGMA, whose
-// `unit` field is required — so it is never empty. TOR/État are booleans
-// (bool); Comptage is a count whose unit the user may override (pcs, coups…).
+// A DI port is on/off, so its signal is a digital state — the analog types
+// above do not apply. This is offered instead on a digital (DI) port.
+// Digital (DI) signal type. It carries the unit sent to SIGMA, whose `unit`
+// field is required — so it is never empty. Comptage is a count whose unit the
+// user may override (pcs, coups…); it defaults to "count".
 export const DIGITAL_SIGNAL_TYPES = [
-  { value: "TOR", label: "TOR (tout ou rien)", unit: "bool" },
-  { value: "État", label: "État", unit: "bool" },
   { value: "Comptage", label: "Comptage", unit: "count", editable: true },
 ];
 
@@ -47,14 +45,12 @@ export function unitToType(unit) {
 export const PIN4_MODES = [
   { value: "IO-Link", label: "IO-Link" },
   { value: "DI", label: "Entrée numérique (DI)" },
-  { value: "DO", label: "Sortie numérique (DO)" },
   { value: "Disabled", label: "Désactivé" },
 ];
 
 // Pin 2 (I/Q) — the auxiliary line (locked while Pin 4 is in IO-Link mode).
 export const PIN2_MODES = [
   { value: "DI", label: "Entrée numérique (DI)" },
-  { value: "DO", label: "Sortie numérique (DO)" },
   { value: "Disabled", label: "Désactivé" },
 ];
 
@@ -69,10 +65,10 @@ export const LED = {
 
 // IO-Link port status LED:
 //  rouge = déconnecté, gris = connecté à configurer, vert = configuré
-//  A port set to a digital mode (DI/DO) shows its LIVE pin state instead:
+//  A port set to a digital input (DI) shows its LIVE pin state instead:
 //  vert = High, gris clair = Low (like a remote-IO channel).
 export function portLed(p) {
-  if (p.mode === "DI" || p.mode === "DO")
+  if (p.mode === "DI")
     return p.value === "High" ? LED.ok : LED.empty;
   if (!p.connected_device) return LED.off;
   return p.name_written ? LED.ok : LED.warn;
@@ -81,7 +77,7 @@ export function portLed(p) {
 // Sub-label under a digital port: its live value ("High"/"Low"), or null
 // for IO-Link/Disabled ports (they keep the plain label).
 export function portSub(p) {
-  if (p.mode !== "DI" && p.mode !== "DO") return null;
+  if (p.mode !== "DI") return null;
   return p.value === "High" ? "High" : "Low";
 }
 

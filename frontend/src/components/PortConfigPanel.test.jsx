@@ -33,49 +33,32 @@ describe("Signal SIGMA block", () => {
     await waitFor(() => expect(screen.getByText(/PET-01/)).toBeInTheDocument());
   });
 
-  it("shows the Signal SIGMA block on a DI/DO port too, with digital-only types", async () => {
+  it("shows the Signal SIGMA block on a DI port, with Comptage as the only digital type", async () => {
     const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
     render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
     expect(await screen.findByText("Signal SIGMA")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Rechercher une machine…")).toBeInTheDocument();
-    // A digital signal carries a default unit (TOR/État → bool) so SIGMA's
-    // required unit is never empty.
-    expect(screen.getByText("bool")).toBeInTheDocument();
-    // Digital types only — no analog physical quantities.
+    // Comptage is the default digital type; its unit is "count", never empty.
+    expect(screen.getByText("count")).toBeInTheDocument();
+    // Only Comptage (plus the custom escape hatch) — no TOR/État, no analog types.
     const type = screen.getByLabelText("Type");
     const labels = [...type.options].map((o) => o.textContent);
-    expect(labels).toContain("TOR (tout ou rien)");
     expect(labels).toContain("Comptage");
+    expect(labels).not.toContain("TOR (tout ou rien)");
+    expect(labels).not.toContain("État");
     expect(labels).not.toContain("Pression");
     expect(labels).not.toContain("Température");
   });
 
-  it("auto-fills the name from the port designation on a DO port", async () => {
-    const doPort = { port: 3, mode: "DO", connected_device: null, name: "", pin2: "DO" };
-    render(<PortConfigPanel port={doPort} caps={caps} mac="aa" onSave={vi.fn()} />);
-    const nameInput = await screen.findByLabelText("Nom du port");
-    expect(nameInput.value).toBe("DO X03");
-  });
-
-  it("does not auto-fill the name on a DI port (a sensor keeps its own label)", async () => {
+  it("shows the optional unit field for Comptage, defaulting to count", async () => {
     const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
     render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
-    const nameInput = await screen.findByLabelText("Nom du port");
-    expect(nameInput.value).toBe("");
-  });
-
-  it("reveals an optional unit field only for Comptage, defaulting to count", async () => {
-    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
-    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
-    const type = await screen.findByLabelText("Type");
-    // No optional-unit field for the default TOR.
-    expect(screen.queryByLabelText("Unité (optionnel)")).toBeNull();
-    fireEvent.change(type, { target: { value: "Comptage" } });
-    // The field appears and the read-only unit falls back to the default.
-    expect(screen.getByLabelText("Unité (optionnel)")).toBeInTheDocument();
+    // Comptage is the default, so the optional-unit field is shown right away.
+    const unitField = await screen.findByLabelText("Unité (optionnel)");
+    expect(unitField).toBeInTheDocument();
     expect(screen.getByText("count")).toBeInTheDocument();
     // Typing a unit overrides the default.
-    fireEvent.change(screen.getByLabelText("Unité (optionnel)"), { target: { value: "pcs" } });
+    fireEvent.change(unitField, { target: { value: "pcs" } });
     expect(screen.getByText("pcs")).toBeInTheDocument();
   });
 
