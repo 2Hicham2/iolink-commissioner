@@ -157,15 +157,19 @@ goes High). A small status line shows whether SIGMA is reachable. Brand colours 
 | Port no longer High on first sweep after define | Nothing raised; waits for the next Low→High edge. |
 | Alarm def deleted while an alert is open | The SIGMA alert stays (humans own resolution); the edge simply stops watching. |
 
-## 9. Open items (resolved at build/test, not blocking design)
+## 9. Open items — RESOLVED live 2026-08-07
 
-- **`severity` / `type` enums:** confirm SIGMA's accepted values (sample shows
-  `severity:"high"`, `type:"maintenance"`). Frontend offers sensible options; align once
-  confirmed — same caveat class as the signal recognized-type list.
-- **Required create fields:** the sample alert had `machineId` null but `signalId` set;
-  we send `machineId` (+ message/severity/type/occurredAt). Verified with **one live test
-  alert** during the joint test, then **resolved/deleted** (alerts are deletable, unlike
-  signals) — no permanent litter.
+- **`severity` / `type` enums (CONFIRMED via `/api/admin/settings/reference-options`):**
+  severity ∈ {`critical`, `warning`, `info`}; type ∈ {`maintenance`, `quality`,
+  `process`, `safety`}. (My initial guesses low/medium/high were rejected —
+  `"Unknown alert severity."`) Frontend + default (`warning`) updated to match.
+- **Create fields (CONFIRMED):** `{machineId, message, severity, type, occurredAt}` is
+  accepted — a live test raised alert id 4 on machine 40, `status:"open"`.
+- **Lifecycle transition (CONFIRMED):** an alert cannot go straight `open → resolved`
+  (`"Invalid status transition"`) — it must be **acknowledged first**
+  (`open → acknowledged → resolved`). Irrelevant to v1's raise-only watcher, but note it
+  before wiring any auto-resolve. `resolve_alert` is a thin endpoint wrapper; the caller
+  owns the acknowledge→resolve sequence.
 - **Cross-event debounce:** optional min-Low duration before re-arm, to tame a flapping
   sensor across distinct events. Future.
 - **Master Pin 2 as a separate readable channel:** per-brand driver work; the watcher is

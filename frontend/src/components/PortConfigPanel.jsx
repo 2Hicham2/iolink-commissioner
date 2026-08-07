@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw, Radio as Broadcast, UploadCloud, Bell } from "lucide-react";
-import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES, DIGITAL_SIGNAL_TYPES, ALARM_SEVERITIES, ALARM_TYPES, unitToType } from "../constants.js";
+import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES, DIGITAL_SIGNAL_TYPES, ALARM_SEVERITIES, ALARM_TYPES, ALARM_SEVERITY_DEFAULT, unitToType } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IoddManager from "./IoddManager.jsx";
@@ -55,7 +55,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // alert). The machine picker (machineId/machineText) is shared by both modes.
   const [diMode, setDiMode] = useState("signal");           // "signal" | "alarm"
   const [alarmMessage, setAlarmMessage] = useState("");
-  const [alarmSeverity, setAlarmSeverity] = useState(ALARM_SEVERITIES.find((s) => s.value === "high").value);
+  const [alarmSeverity, setAlarmSeverity] = useState(ALARM_SEVERITY_DEFAULT);
   const [alarmType, setAlarmType] = useState(ALARM_TYPES[0].value);
   const [alarmOpenId, setAlarmOpenId] = useState(null);     // the live alert id, if any
   const [alarmBusy, setAlarmBusy] = useState(false);
@@ -84,7 +84,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setDraftLoaded(false);
     setDiMode("signal");
     setAlarmMessage("");
-    setAlarmSeverity(ALARM_SEVERITIES.find((s) => s.value === "high").value);
+    setAlarmSeverity(ALARM_SEVERITY_DEFAULT);
     setAlarmType(ALARM_TYPES[0].value);
     setAlarmOpenId(null);
     setAlarmError("");

@@ -141,7 +141,7 @@ describe("Signal SIGMA block", () => {
     const [mac, port, body] = api.saveAlarm.mock.calls[0];
     expect(mac).toBe("aa");
     expect(port).toBe(3);
-    expect(body).toMatchObject({ message: "Niveau trop haut", severity: "high",
+    expect(body).toMatchObject({ message: "Niveau trop haut", severity: "warning",
       type: "maintenance", machineId: 40 });
   });
 

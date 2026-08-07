@@ -16,6 +16,7 @@ Two parts:
 """
 import logging
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass
 
@@ -37,6 +38,10 @@ class AlarmRegistry:
     def __init__(self, path: str):
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Shared across threads: the AlarmWatcher loop writes open_alert_id while
+        # API request threads read/write defs. One sqlite connection cannot take
+        # concurrent cursor use, so every method serialises on this lock.
+        self._lock = threading.Lock()
         # Same create-if-absent + PRAGMA reconcile the rest of the project uses.
         self._conn.execute(
             'CREATE TABLE IF NOT EXISTS sigma_alarms ('
@@ -50,50 +55,56 @@ class AlarmRegistry:
                  message: str, severity: str, type: str) -> None:
         """Create or update an alarm definition. Editing the label leaves
         `open_alert_id` untouched — a live alert must survive a rename."""
-        self._conn.execute(
-            'INSERT INTO sigma_alarms ("master_mac", "port", "machine_id",'
-            ' "message", "severity", "type", "open_alert_id")'
-            ' VALUES (?, ?, ?, ?, ?, ?, NULL)'
-            ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
-            ' "machine_id"=excluded."machine_id",'
-            ' "message"=excluded."message",'
-            ' "severity"=excluded."severity",'
-            ' "type"=excluded."type"',
-            (master_mac, port, int(machine_id), message, severity, type))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'INSERT INTO sigma_alarms ("master_mac", "port", "machine_id",'
+                ' "message", "severity", "type", "open_alert_id")'
+                ' VALUES (?, ?, ?, ?, ?, ?, NULL)'
+                ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
+                ' "machine_id"=excluded."machine_id",'
+                ' "message"=excluded."message",'
+                ' "severity"=excluded."severity",'
+                ' "type"=excluded."type"',
+                (master_mac, port, int(machine_id), message, severity, type))
+            self._conn.commit()
 
     def set_open_alert(self, master_mac: str, port: str, alert_id: int) -> None:
-        self._conn.execute(
-            'UPDATE sigma_alarms SET "open_alert_id"=?'
-            ' WHERE "master_mac"=? AND "port"=?',
-            (int(alert_id), master_mac, port))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'UPDATE sigma_alarms SET "open_alert_id"=?'
+                ' WHERE "master_mac"=? AND "port"=?',
+                (int(alert_id), master_mac, port))
+            self._conn.commit()
 
     def clear_open_alert(self, master_mac: str, port: str) -> None:
         """Re-arm: forget the open alert locally so a later High raises a new,
         distinct one. The SIGMA alert itself stays open for a human to resolve."""
-        self._conn.execute(
-            'UPDATE sigma_alarms SET "open_alert_id"=NULL'
-            ' WHERE "master_mac"=? AND "port"=?',
-            (master_mac, port))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'UPDATE sigma_alarms SET "open_alert_id"=NULL'
+                ' WHERE "master_mac"=? AND "port"=?',
+                (master_mac, port))
+            self._conn.commit()
 
     def delete(self, master_mac: str, port: str) -> None:
-        self._conn.execute(
-            'DELETE FROM sigma_alarms WHERE "master_mac"=? AND "port"=?',
-            (master_mac, port))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'DELETE FROM sigma_alarms WHERE "master_mac"=? AND "port"=?',
+                (master_mac, port))
+            self._conn.commit()
 
     def get(self, master_mac: str, port: str) -> AlarmDef | None:
-        row = self._conn.execute(
-            'SELECT * FROM sigma_alarms WHERE "master_mac"=? AND "port"=?',
-            (master_mac, port)).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                'SELECT * FROM sigma_alarms WHERE "master_mac"=? AND "port"=?',
+                (master_mac, port)).fetchone()
         return self._row(row) if row else None
 
     def list_for(self, master_mac: str) -> list[AlarmDef]:
-        rows = self._conn.execute(
-            'SELECT * FROM sigma_alarms WHERE "master_mac"=? ORDER BY "port"',
-            (master_mac,)).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                'SELECT * FROM sigma_alarms WHERE "master_mac"=? ORDER BY "port"',
+                (master_mac,)).fetchall()
         return [self._row(r) for r in rows]
 
     @staticmethod
