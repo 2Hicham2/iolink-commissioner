@@ -14,6 +14,9 @@ vi.mock("../api.js", () => ({
     getSignal: vi.fn(async () => ({ ok: true, body: null })),
     saveSignalDraft: vi.fn(async () => ({ ok: true, body: {} })),
     publishSignal: vi.fn(async () => ({ ok: true, body: { signalId: 500 } })),
+    getAlarm: vi.fn(async () => ({ ok: true, body: null })),
+    saveAlarm: vi.fn(async () => ({ ok: true, body: { openAlertId: null } })),
+    deleteAlarm: vi.fn(async () => ({ ok: true, body: { ok: true } })),
   },
 }));
 
@@ -111,6 +114,46 @@ describe("Signal SIGMA block", () => {
     const input = await screen.findByPlaceholderText("Saisir un type");
     fireEvent.change(input, { target: { value: "Humidité" } });
     expect(input.value).toBe("Humidité");
+  });
+
+  it("offers a Signal/Alarme choice on a DI port, but not on IO-Link", async () => {
+    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
+    const { unmount } = render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /Alarme/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Signal \(télémétrie\)/ })).toBeInTheDocument();
+    unmount();
+    // An IO-Link port is telemetry-only — no alarm choice.
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    await screen.findByText("Signal SIGMA");
+    expect(screen.queryByRole("button", { name: /Alarme/ })).toBeNull();
+  });
+
+  it("saves an alarm with its message, severity, type and machine", async () => {
+    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
+    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Alarme \(SIGMA\)/ }));
+    fireEvent.change(await screen.findByLabelText("Message"),
+      { target: { value: "Niveau trop haut" } });
+    fireEvent.change(screen.getByPlaceholderText("Rechercher une machine…"),
+      { target: { value: "PET-01 — Pétrin L1" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enregistrer l'alarme/ }));
+    await waitFor(() => expect(api.saveAlarm).toHaveBeenCalled());
+    const [mac, port, body] = api.saveAlarm.mock.calls[0];
+    expect(mac).toBe("aa");
+    expect(port).toBe(3);
+    expect(body).toMatchObject({ message: "Niveau trop haut", severity: "high",
+      type: "maintenance", machineId: 40 });
+  });
+
+  it("loads an existing alarm def into the Alarme form", async () => {
+    api.getAlarm.mockResolvedValueOnce({ ok: true, body: {
+      machineId: 40, message: "Défaut moteur", severity: "critical",
+      type: "maintenance", port: "X03", openAlertId: 12 } });
+    const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
+    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    // Opens straight in Alarme mode with the stored message.
+    expect(await screen.findByDisplayValue("Défaut moteur")).toBeInTheDocument();
+    expect(screen.getByText(/#12/)).toBeInTheDocument();     // the live alert id
   });
 
   it("auto-selects the type from the IODD unit (bar → Pression)", async () => {

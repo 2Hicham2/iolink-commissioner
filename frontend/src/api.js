@@ -9,6 +9,7 @@ async function j(path, opts) {
 
 const post = (p, b) => j(p, b ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) } : { method: "POST" });
 const put = (p, b) => j(p, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+const del = (p) => j(p, { method: "DELETE" });
 
 const realApi = {
   config: () => j("/api/config"),
@@ -38,6 +39,10 @@ const realApi = {
   getSignal: (mac, port) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal`),
   saveSignalDraft: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal`, body),
   publishSignal: (mac, port) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal/publish`),
+
+  getAlarm: (mac, port) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/alarm`),
+  saveAlarm: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/alarm`, body),
+  deleteAlarm: (mac, port) => del(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/alarm`),
 
   ioddList: () => j("/api/iodd"),
   ioddUpload: (file) => j("/api/iodd", { method: "POST", body: file }),

@@ -455,6 +455,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   margin: 8px 0; }
 .signal-actions { display: flex; gap: 8px; margin-top: 8px; }
 .signal-actions button { flex: 1; }
+
+/* DI mode switch: telemetry signal vs SIGMA alarm. A segmented control. */
+.di-mode { display: flex; gap: 4px; margin: 8px 0 10px; padding: 3px;
+  background: var(--bg); border: 1px solid #E3EAF0; border-radius: 10px; }
+.di-mode button { flex: 1; padding: 6px 8px; border: none; border-radius: 7px;
+  background: transparent; color: #5A6B7B; font-size: 13px; font-weight: 500;
+  cursor: pointer; }
+.di-mode button.active { background: var(--card); color: #3743F6;
+  box-shadow: 0 1px 3px rgba(21, 32, 58, 0.12); }
 .type-custom { margin-top: 6px; }
 .field input.signal-machine { color: var(--accent); font-weight: 500; }
 .machine-combo { position: relative; }

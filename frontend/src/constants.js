@@ -20,6 +20,22 @@ export const DIGITAL_SIGNAL_TYPES = [
   { value: "Comptage", label: "Comptage", unit: "count", editable: true },
 ];
 
+// A DI marked as an ALARM raises a SIGMA alert (not a telemetry value) when it
+// goes High. These feed the alert API's `severity` and `type`. Defaults (high /
+// maintenance) are the values confirmed present on the live platform; the other
+// options are best-effort and align once SIGMA's accepted enums are confirmed.
+export const ALARM_SEVERITIES = [
+  { value: "low", label: "Faible" },
+  { value: "medium", label: "Moyenne" },
+  { value: "high", label: "Élevée" },
+  { value: "critical", label: "Critique" },
+];
+export const ALARM_TYPES = [
+  { value: "maintenance", label: "Maintenance" },
+  { value: "quality", label: "Qualité" },
+  { value: "production", label: "Production" },
+];
+
 // The IODD unit implies the physical quantity, so the signal type can follow it
 // (bar -> Pression, °C -> Température). Returns a SIGNAL_TYPES value, or "" when
 // the unit maps to no known category so the manual choice stands.

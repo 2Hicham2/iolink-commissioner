@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw, Radio as Broadcast, UploadCloud } from "lucide-react";
-import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES, DIGITAL_SIGNAL_TYPES, unitToType } from "../constants.js";
+import { CircleCheck, Circle, MousePointerClick, Save, RefreshCw, Radio as Broadcast, UploadCloud, Bell } from "lucide-react";
+import { UNITS, PIN4_MODES, PIN2_MODES, SIGNAL_TYPES, DIGITAL_SIGNAL_TYPES, ALARM_SEVERITIES, ALARM_TYPES, unitToType } from "../constants.js";
 import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IoddManager from "./IoddManager.jsx";
@@ -51,6 +51,17 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   // survives a reopen. Fresh ports (no draft) take the type from the IODD unit.
   const [draftLoaded, setDraftLoaded] = useState(false);
 
+  // A DI port is either a telemetry signal or an ALARM (its High raises a SIGMA
+  // alert). The machine picker (machineId/machineText) is shared by both modes.
+  const [diMode, setDiMode] = useState("signal");           // "signal" | "alarm"
+  const [alarmMessage, setAlarmMessage] = useState("");
+  const [alarmSeverity, setAlarmSeverity] = useState(ALARM_SEVERITIES.find((s) => s.value === "high").value);
+  const [alarmType, setAlarmType] = useState(ALARM_TYPES[0].value);
+  const [alarmOpenId, setAlarmOpenId] = useState(null);     // the live alert id, if any
+  const [alarmBusy, setAlarmBusy] = useState(false);
+  const [alarmError, setAlarmError] = useState("");
+  const [alarmSaved, setAlarmSaved] = useState(false);
+
   useEffect(() => {
     const initCq = initialCq(port);
     setCq(initCq);
@@ -71,6 +82,13 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setSignalId(null);
     setSigError("");
     setDraftLoaded(false);
+    setDiMode("signal");
+    setAlarmMessage("");
+    setAlarmSeverity(ALARM_SEVERITIES.find((s) => s.value === "high").value);
+    setAlarmType(ALARM_TYPES[0].value);
+    setAlarmOpenId(null);
+    setAlarmError("");
+    setAlarmSaved(false);
   }, [port]);
 
   const isIoLink = cq === IOLINK;
@@ -138,6 +156,22 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         setSignalId(sig.signalId ?? null);
       } else {
         setIotNumber(`IOT-${mac}-${designation}`);
+      }
+      // A DI port may instead be an alarm; if one is stored, open in that mode.
+      if (isDigital) {
+        const ar = await api.getAlarm(mac, port.port);
+        if (cancelled) return;
+        const al = ar.ok ? ar.body : null;
+        if (al) {
+          setDiMode("alarm");
+          setAlarmMessage(al.message || "");
+          if (al.severity) setAlarmSeverity(al.severity);
+          if (al.type) setAlarmType(al.type);
+          setAlarmOpenId(al.openAlertId ?? null);
+          setMachineId(al.machineId ?? "");
+          const m = list.find((x) => x.id === al.machineId);
+          if (m) setMachineText(m.label);
+        }
       }
     })();
     return () => { cancelled = true; };
@@ -250,6 +284,44 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       if (!r.ok) setSigError(r.body?.detail || "échec de publication");
       else setSignalId(r.body?.signalId ?? null);
     } finally { setSigBusy(false); }
+  }
+
+  async function saveAlarm() {
+    setAlarmBusy(true); setAlarmError(""); setAlarmSaved(false);
+    try {
+      const body = { machineId: Number(machineId), message: alarmMessage.trim(),
+                     severity: alarmSeverity, type: alarmType };
+      const r = await api.saveAlarm(mac, port.port, body);
+      if (!r.ok) { setAlarmError(r.body?.detail || "erreur"); return; }
+      setAlarmOpenId(r.body?.openAlertId ?? null);
+      setAlarmSaved(true);
+    } finally { setAlarmBusy(false); }
+  }
+
+  // Shared searchable machine picker — the signal and the alarm forms use the
+  // same `machineText`/`machineId` state, so the field is factored out here.
+  function machinePicker() {
+    return (
+      <div className="field">
+        <span>Machine</span>
+        <div className="machine-combo">
+          <input type="text" value={machineText} className="signal-machine"
+            placeholder="Rechercher une machine…"
+            onChange={(e) => { onMachineText(e.target.value); setMachineOpen(true); }}
+            onFocus={() => setMachineOpen(true)}
+            onBlur={() => setTimeout(() => setMachineOpen(false), 120)} />
+          {machineOpen && machineMatches.length > 0 && (
+            <ul className="machine-list">
+              {machineMatches.map((m) => (
+                <li key={m.id} className={m.id === machineId ? "active" : ""}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => selectMachine(m)}>{m.label}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
   }
 
   async function refreshIdentity() {
@@ -413,14 +485,73 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         </div>
       )}
 
-      {/* The SIGMA signal this port becomes — for IO-Link and for DI ports
-          alike (a digital port publishes its High/Low as 1/0). A draft is edited
-          freely here; publishing is irreversible, so a published port locks. */}
+      {/* What this port sends to SIGMA. IO-Link / DI as a telemetry signal
+          (a draft, then an irreversible publish that locks it), or a DI as an
+          alarm (its High raises a SIGMA alert; live as soon as it is saved). */}
       {showSignal && (
         <div className="field signal-sigma">
-          <span><Broadcast size={14} /> Signal SIGMA</span>
+          <span>
+            {isDigital && diMode === "alarm"
+              ? <><Bell size={14} /> Alarme SIGMA</>
+              : <><Broadcast size={14} /> Signal SIGMA</>}
+          </span>
 
-          {published ? (
+          {isDigital && !published && (
+            <div className="di-mode">
+              <button type="button" className={diMode === "signal" ? "active" : ""}
+                onClick={() => setDiMode("signal")}>Signal (télémétrie)</button>
+              <button type="button" className={diMode === "alarm" ? "active" : ""}
+                onClick={() => setDiMode("alarm")}>Alarme (SIGMA)</button>
+            </div>
+          )}
+
+          {isDigital && diMode === "alarm" ? (
+            <>
+              <label className="field">
+                <span>Message</span>
+                <input type="text" value={alarmMessage}
+                  placeholder="ex. Niveau cuve trop haut"
+                  onChange={(e) => { setAlarmMessage(e.target.value); setAlarmSaved(false); }} />
+              </label>
+
+              <label className="field">
+                <span>Sévérité</span>
+                <select value={alarmSeverity} onChange={(e) => setAlarmSeverity(e.target.value)}>
+                  {ALARM_SEVERITIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </label>
+
+              <label className="field">
+                <span>Type</span>
+                <select value={alarmType} onChange={(e) => setAlarmType(e.target.value)}>
+                  {ALARM_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              </label>
+
+              {machinePicker()}
+
+              <div className="signal-readonly">
+                <span>Port <strong>{`X${String(port.port).padStart(2, "0")}`}</strong></span>
+              </div>
+
+              <div className="signal-actions">
+                <button type="button" className="btn-primary" onClick={saveAlarm}
+                  disabled={alarmBusy || !machineId || !alarmMessage.trim() || machines.length === 0}>
+                  <Bell size={14} /> Enregistrer l'alarme
+                </button>
+              </div>
+              {alarmOpenId != null && (
+                <p className="field-status ok">Alarme active #{alarmOpenId} dans SIGMA.</p>
+              )}
+              {machines.length === 0 && (
+                <p className="field-note">SIGMA non connecté — définition enregistrée localement.</p>
+              )}
+              {alarmSaved && (
+                <p className="field-status ok">Alarme enregistrée — active dès que l'entrée passe à High.</p>
+              )}
+              {alarmError && <p className="field-status danger">{alarmError}</p>}
+            </>
+          ) : published ? (
             <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
           ) : (
             <>
@@ -452,25 +583,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                   onChange={(e) => setIotNumber(e.target.value)} />
               </label>
 
-              <div className="field">
-                <span>Machine</span>
-                <div className="machine-combo">
-                  <input type="text" value={machineText} className="signal-machine"
-                    placeholder="Rechercher une machine…"
-                    onChange={(e) => { onMachineText(e.target.value); setMachineOpen(true); }}
-                    onFocus={() => setMachineOpen(true)}
-                    onBlur={() => setTimeout(() => setMachineOpen(false), 120)} />
-                  {machineOpen && machineMatches.length > 0 && (
-                    <ul className="machine-list">
-                      {machineMatches.map((m) => (
-                        <li key={m.id} className={m.id === machineId ? "active" : ""}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => selectMachine(m)}>{m.label}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
+              {machinePicker()}
 
               <div className="signal-readonly">
                 <span>Port <strong>{`X${String(port.port).padStart(2, "0")}`}</strong></span>
