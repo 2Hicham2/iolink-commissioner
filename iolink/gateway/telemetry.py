@@ -16,6 +16,7 @@ import logging
 import threading
 import time
 
+from iolink.gateway.alarms import AlarmWatcher
 from iolink.gateway.collector import Collector
 from iolink.gateway.forwarder import Forwarder
 
@@ -32,12 +33,14 @@ def _code(exc: Exception) -> str:
 
 class TelemetryService:
     def __init__(self, inventory, registry, driver_lookup, param_service,
-                 influx=None, sigma=None, collect_floor=0.0, forward_pace=0.0):
+                 influx=None, sigma=None, alarm_registry=None,
+                 collect_floor=0.0, forward_pace=0.0, alarm_pace=0.0):
         self._inv = inventory
         self._influx = influx
         self._sigma = sigma
         self._collect_floor = collect_floor    # min seconds between sweeps (0 = live)
         self._forward_pace = forward_pace       # seconds between forward runs
+        self._alarm_pace = alarm_pace           # seconds between alarm sweeps
         self._last_error = ""
         self._collector = (
             Collector(inventory, registry, driver_lookup, influx, param_service)
@@ -45,6 +48,12 @@ class TelemetryService:
         self._forwarder = (
             Forwarder(influx, sigma, registry)
             if influx is not None and sigma is not None else None)
+        # Alarms need SIGMA (to raise) and their own registry, but NOT InfluxDB —
+        # they read the DI live, they do not buffer. So this half runs even on a
+        # box with no InfluxDB, independently of collection/forwarding.
+        self._alarms = (
+            AlarmWatcher(inventory, alarm_registry, driver_lookup, sigma)
+            if sigma is not None and alarm_registry is not None else None)
         self._stop = threading.Event()
         self._threads: list = []
 
@@ -96,6 +105,21 @@ class TelemetryService:
             self._last_error = _code(exc)
             return 0
 
+    def sweep_alarms_once(self) -> int:
+        """One alarm sweep across every master. Like collection, a failure on one
+        master is recorded and the others still run."""
+        if self._alarms is None:
+            return 0
+        total = 0
+        for master in self._inv.list_masters():
+            try:
+                total += self._alarms.sweep(master.mac)
+            except Exception as exc:
+                self._last_error = _code(exc)
+                logger.warning("alarm sweep failed on %s: %s",
+                               master.mac, _code(exc))
+        return total
+
     # --- the live loop (thin) ----------------------------------------------
 
     def run_live(self) -> None:
@@ -104,6 +128,8 @@ class TelemetryService:
             self._threads.append(self._spawn(self._collect_loop))
         if self._forwarder is not None:
             self._threads.append(self._spawn(self._forward_loop))
+        if self._alarms is not None:
+            self._threads.append(self._spawn(self._alarm_loop))
 
     def stop(self) -> None:
         self._stop.set()
@@ -124,3 +150,8 @@ class TelemetryService:
         while not self._stop.is_set():
             self.forward_once()
             self._stop.wait(self._forward_pace if not self._last_error else 5.0)
+
+    def _alarm_loop(self) -> None:
+        while not self._stop.is_set():
+            self.sweep_alarms_once()
+            self._stop.wait(self._alarm_pace if not self._last_error else 5.0)

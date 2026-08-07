@@ -106,3 +106,30 @@ def test_forward_once_reports_a_scrubbed_status_on_failure():
     # the detail carried a credential; only the short status is kept
     assert svc._last_error == "unreachable"
     assert "abc" not in svc._last_error
+
+
+# --- alarm sweep -------------------------------------------------------------
+
+def test_alarm_sweep_is_off_without_sigma():
+    svc = TelemetryService(OneMasterInv(["aa"]), None, None, None,
+                           influx=FakeCollectorInflux())
+    assert svc.sweep_alarms_once() == 0     # no sigma -> no watcher
+
+
+def test_alarm_sweep_visits_each_master_and_one_failure_does_not_stop_it():
+    inv = OneMasterInv(["aa", "bb"])
+    svc = TelemetryService(inv, None, None, None, sigma=object(),
+                           alarm_registry=object())
+    seen = []
+
+    class W:
+        def sweep(self, mac):
+            seen.append(mac)
+            if mac == "aa":
+                raise RuntimeError("boom")
+            return 1
+
+    svc._alarms = W()
+    assert svc.sweep_alarms_once() == 1     # bb raised one; aa failed but continued
+    assert seen == ["aa", "bb"]
+    assert svc.status()["last_error"] == "RuntimeError"

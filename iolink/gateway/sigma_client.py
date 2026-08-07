@@ -21,6 +21,7 @@ _LOGIN = "/api/login"
 _MACHINES = "/api/production/machines"
 _SIGNALS = "/api/production/machine-signals"
 _VALUES = "/api/monitoring/signal-values"
+_ALERTS = "/api/monitoring/alerts"
 
 
 @dataclass(frozen=True)
@@ -175,3 +176,11 @@ class SigmaClient:
 
     def send_value(self, payload: dict) -> dict:
         return self._call("POST", _VALUES, payload)
+
+    def create_alert(self, payload: dict) -> dict:
+        """Raise a SIGMA alert. Unlike a signal, an alert has a lifecycle
+        (open -> acknowledge -> resolve) and is not immutable."""
+        return self._call("POST", _ALERTS, payload)
+
+    def resolve_alert(self, alert_id: int) -> dict:
+        return self._call("POST", f"{_ALERTS}/{int(alert_id)}/resolve")

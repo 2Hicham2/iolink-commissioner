@@ -13,6 +13,7 @@ from iolink.iodd.store import IoddStore, IoddStoreError
 from iolink.iodd.units import UnitTable
 from iolink.isdu_service import IsduError, IsduService
 from iolink.gateway import influx_client, sigma_client
+from iolink.gateway.alarms import AlarmRegistry
 from iolink.gateway.registry import SigmaRegistry
 from iolink.gateway.telemetry import TelemetryService
 from iolink.ports import PortService, PortError
@@ -52,6 +53,13 @@ class SignalDraftRequest(BaseModel):
     iotNumber: str
     machineId: int
     unit: str = ""
+
+
+class AlarmRequest(BaseModel):
+    machineId: int
+    message: str
+    severity: str
+    type: str
 
 
 class IsduReadRequest(BaseModel):
@@ -122,10 +130,12 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     # unaffected. Built here so it shares the inventory and driver lookup.
     _influx_cfg = influx_client.load_config()
     _sigma_cfg = sigma_client.load_config()
+    alarm_registry = AlarmRegistry(db_path)
     telemetry = TelemetryService(
         inv, SigmaRegistry(db_path), driver_lookup, param_svc,
         influx=influx_client.InfluxClient(_influx_cfg) if _influx_cfg else None,
-        sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None)
+        sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None,
+        alarm_registry=alarm_registry)
 
     # Signal definition (draft + publish to SIGMA). Its own registry handle on
     # the same DB, and a fresh SIGMA client per request — both optional-config.
@@ -218,6 +228,31 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         sig_registry.mark_published(mac, designation, int(signal_id),
                                     datetime.now(timezone.utc).isoformat())
         return get_signal(mac, port)
+
+    # --- alarms (a DI port whose High raises a SIGMA alert) -----------------
+    # Plain registry CRUD: an alarm is live once defined, so there is no publish
+    # step. The AlarmWatcher (telemetry loop) raises/re-arms it against SIGMA.
+
+    @app.get("/api/masters/{mac}/ports/{port}/alarm")
+    def get_alarm(mac: str, port: int):
+        d = alarm_registry.get(mac, _designation(port))
+        if d is None:
+            return None
+        return {"machineId": d.machine_id, "message": d.message,
+                "severity": d.severity, "type": d.type, "port": d.port,
+                "openAlertId": d.open_alert_id}
+
+    @app.post("/api/masters/{mac}/ports/{port}/alarm")
+    def save_alarm(mac: str, port: int, body: AlarmRequest):
+        alarm_registry.save_def(mac, _designation(port),
+                                machine_id=body.machineId, message=body.message,
+                                severity=body.severity, type=body.type)
+        return get_alarm(mac, port)
+
+    @app.delete("/api/masters/{mac}/ports/{port}/alarm")
+    def delete_alarm(mac: str, port: int):
+        alarm_registry.delete(mac, _designation(port))
+        return {"ok": True}
 
     @app.get("/api/config")
     def config():

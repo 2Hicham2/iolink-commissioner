@@ -167,6 +167,42 @@ def test_send_value_posts_to_signal_values():
     assert seen["path"] == "/api/monitoring/signal-values"
 
 
+def test_create_alert_posts_to_the_alerts_endpoint():
+    seen = {}
+
+    def then(request):
+        seen["path"] = request.url.path
+        return httpx.Response(200, json={"id": 7})
+
+    assert _client(_logged_in(then)).create_alert({"message": "hot"})["id"] == 7
+    assert seen["path"] == "/api/monitoring/alerts"
+
+
+def test_resolve_alert_posts_to_the_resolve_path():
+    seen = {}
+
+    def then(request):
+        seen["path"] = request.url.path
+        return httpx.Response(200, json={"ok": True})
+
+    _client(_logged_in(then)).resolve_alert(42)
+    assert seen["path"] == "/api/monitoring/alerts/42/resolve"
+
+
+def test_create_alert_unwraps_the_data_envelope():
+    env = {"success": True, "message": "", "data": {"id": 99}, "errors": None}
+    c = _client(_logged_in(lambda r: httpx.Response(200, json=env)))
+    assert c.create_alert({"message": "x"})["id"] == 99
+
+
+def test_a_rejected_alert_is_reported_as_rejected():
+    with pytest.raises(SigmaError) as exc:
+        _client(_logged_in(lambda r: httpx.Response(422, text="bad severity"))
+                ).create_alert({})
+    assert exc.value.status == "rejected"
+    assert "bad severity" in exc.value.detail
+
+
 def test_a_bare_list_response_is_tolerated():
     """Defensive: a reply without the envelope degrades to the list itself
     rather than crashing, in case a future endpoint answers plainly."""
