@@ -21,6 +21,17 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-08 (pm-5) — Flap damping (clear-debounce) for BOTH alarm paths + line question
+
+**Flap damping — built + live-verified.** Both alarm paths re-armed the instant the signal dropped, so a chattering input raised a *new* SIGMA alert on every rising edge (observed live: the toggling demo made 3 alerts for 1 fault). Fixed with **clear-debounce at the re-arm step**: first raise stays instant, but re-arm now requires the signal to stay clear continuously for `rearm_after` seconds. A signal flapping within the window yields exactly one alert; only a sustained clear re-arms (a later edge is then a genuine new episode). SIGMA alert always stays open for a human. Spec: `docs/superpowers/specs/2026-08-08-flap-damping-design.md`. TDD. **512 backend + 70 frontend tests pass.** Branch `feat/remote-io-ifm-support`, NOT pushed.
+
+- **One rule, both watchers, independent keys:** `AlarmWatcher` (TOR/DI) keys the debounce timer on `(mac, port)`; `EventWatcher` (IO-Link) on `(mac, port, event_code)` — so on an IO-Link sensor a flapping over-temp code debounces independently and never masks a distinct short-circuit code (test proves the short-circuit still raises immediately mid-debounce).
+- **State:** transient in-memory `_pending_clear` dict on each watcher (no schema change). `open_alert_id` is still persisted, so restart safety is unchanged; only the debounce timer resets on restart (at worst lengthens one re-arm). `rearm_after` is a watcher ctor arg (default **30 s**), wired through `TelemetryService`. Per-port override deferred.
+- **Existing re-arm tests updated** to the debounced contract (advance an injected mutable clock past the window); added flap tests: flapping→one alert, mid-window flick-back cancels the timer, per-code independence.
+- **Live proof (with cleanup):** restarted demo on the new code, configured a TOR alarm on the toggling X03 wire, let it flap ~25 s → **exactly 1 SIGMA alert (#10)** created (was 3+ before), then ack→resolve→delete back to `[1,2]`.
+
+**Line-association decision (no code change):** an alert carries `machineId` only, never `lineId` — SIGMA shows `-` in the LIGNE column because it does not back-fill line from machine. Confirmed machine 40 (PET-01) knows its lines (`lineId:12, lineIds:[12,13]`), so attaching a line *is* possible. But a machine can be on multiple lines and a SIGMA alert has a single `lineId` slot; a shared machine failing hits every line it's on. **Hicham's call: keep alerts machine-centric for now** (the machine carries the impact; don't pick/duplicate a line). So no lineId is sent — current behavior is intended, not a bug.
+
 ### 2026-08-07 (pm-4) — IO-Link event alarms → SIGMA alerts (Phase 1, built + live-verified)
 
 An **IO-Link sensor's events** (structured code + qualifier) now auto-raise SIGMA alerts — message + severity come from the event + IODD, so the only per-port choice is the machine. Distinct from the Pin 2 DI alarm (a dumb wire, manual message). Spec: `docs/superpowers/specs/2026-08-07-iolink-event-alarms-design.md` (Phase 1 done; Phase 2 = real per-brand event read, needs hardware). Branch `feat/remote-io-ifm-support`, NOT pushed. TDD. **508 backend + 70 frontend tests pass.**

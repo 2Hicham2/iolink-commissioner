@@ -36,7 +36,7 @@ class TelemetryService:
     def __init__(self, inventory, registry, driver_lookup, param_service,
                  influx=None, sigma=None, alarm_registry=None,
                  event_registry=None, collect_floor=0.0, forward_pace=0.0,
-                 alarm_pace=0.0, event_pace=0.0):
+                 alarm_pace=0.0, event_pace=0.0, rearm_after=30.0):
         self._inv = inventory
         self._influx = influx
         self._sigma = sigma
@@ -55,13 +55,14 @@ class TelemetryService:
         # they read the DI live, they do not buffer. So this half runs even on a
         # box with no InfluxDB, independently of collection/forwarding.
         self._alarms = (
-            AlarmWatcher(inventory, alarm_registry, driver_lookup, sigma)
+            AlarmWatcher(inventory, alarm_registry, driver_lookup, sigma,
+                         rearm_after=rearm_after)
             if sigma is not None and alarm_registry is not None else None)
         # IO-Link event alarms: SIGMA + their own registry + the IODD describe
         # (from the param service) to turn event codes into text. No InfluxDB.
         self._events = (
             EventWatcher(inventory, event_registry, driver_lookup, sigma,
-                         param_service.describe)
+                         param_service.describe, rearm_after=rearm_after)
             if sigma is not None and event_registry is not None
             and getattr(param_service, "describe", None) is not None else None)
         self._stop = threading.Event()

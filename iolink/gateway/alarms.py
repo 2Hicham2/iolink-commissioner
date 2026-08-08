@@ -123,12 +123,16 @@ class AlarmWatcher:
     Low (the SIGMA alert stays open for a human)."""
 
     def __init__(self, inventory, registry: AlarmRegistry, driver_lookup,
-                 sigma, clock=time.time):
+                 sigma, clock=time.time, rearm_after: float = 30.0):
         self._inv = inventory
         self._registry = registry
         self._lookup = driver_lookup
         self._sigma = sigma
         self._clock = clock
+        # Flap damping: re-arm only after the wire has stayed Low continuously
+        # for rearm_after seconds. Transient in-memory timer, keyed (mac, port).
+        self._rearm_after = rearm_after
+        self._pending_clear: dict[tuple, float] = {}
 
     def sweep(self, mac: str) -> int:
         """Apply the rules for one master. Returns how many alerts were raised.
@@ -153,11 +157,25 @@ class AlarmWatcher:
             d = self._registry.get(mac, label)
             if d is None:
                 continue
-            if p.value == "High" and d.open_alert_id is None:
-                raised += self._raise(master, label, d)
+            key = (mac, label)
+            if p.value == "High":
+                self._pending_clear.pop(key, None)              # not a real clear
+                if d.open_alert_id is None:
+                    raised += self._raise(master, label, d)
             elif p.value == "Low" and d.open_alert_id is not None:
-                self._registry.clear_open_alert(mac, label)     # re-arm
+                self._maybe_rearm(key, mac, label)
         return raised
+
+    def _maybe_rearm(self, key, mac: str, label: str) -> None:
+        """Re-arm only after the wire has been Low continuously for rearm_after
+        seconds; a shorter blip just keeps the timer running (flap damping)."""
+        now = self._clock()
+        started = self._pending_clear.get(key)
+        if started is None:
+            self._pending_clear[key] = now                      # start the timer
+        elif now - started >= self._rearm_after:
+            self._registry.clear_open_alert(mac, label)         # sustained -> re-arm
+            self._pending_clear.pop(key, None)
 
     def _raise(self, master, label: str, d: AlarmDef) -> int:
         from iolink.gateway.influx_client import _rfc3339

@@ -142,13 +142,18 @@ class EventWatcher:
     supplies the IODD event texts."""
 
     def __init__(self, inventory, registry: EventAlarmRegistry, driver_lookup,
-                 sigma, describe, clock=time.time):
+                 sigma, describe, clock=time.time, rearm_after: float = 30.0):
         self._inv = inventory
         self._registry = registry
         self._lookup = driver_lookup
         self._sigma = sigma
         self._describe = describe
         self._clock = clock
+        # Flap damping: re-arm a code only after it has been absent continuously
+        # for rearm_after seconds. In-memory timer, keyed (mac, port, event_code)
+        # so each code debounces independently.
+        self._rearm_after = rearm_after
+        self._pending_clear: dict[tuple, float] = {}
 
     def sweep(self, mac: str) -> int:
         if self._sigma is None:
@@ -185,6 +190,7 @@ class EventWatcher:
         time_ns = int(self._clock() * 1_000_000_000)
         raised = 0
         for e in active:
+            self._pending_clear.pop((master.mac, label, e.code), None)  # reappeared
             if e.code in open_map:
                 continue                            # dedupe: already open
             payload = event_to_alert(e, iodd_events.get(e.code), cfg.machine_id,
@@ -202,5 +208,18 @@ class EventWatcher:
                 raised += 1
         for code in open_map:                       # re-arm the disappeared
             if code not in active_codes:
-                self._registry.clear_open(master.mac, label, code)
+                self._maybe_rearm(master.mac, label, code)
         return raised
+
+    def _maybe_rearm(self, mac: str, label: str, code: int) -> None:
+        """Re-arm a code only after it has been absent continuously for
+        rearm_after seconds; a shorter gap keeps the timer running (flap
+        damping). Each code's timer is independent."""
+        key = (mac, label, code)
+        now = self._clock()
+        started = self._pending_clear.get(key)
+        if started is None:
+            self._pending_clear[key] = now              # start the timer
+        elif now - started >= self._rearm_after:
+            self._registry.clear_open(mac, label, code)  # sustained -> re-arm
+            self._pending_clear.pop(key, None)

@@ -96,14 +96,23 @@ class FakeDriver:
                 for p, v in self.states.items()]
 
 
-def _watcher(tmp_path, states, sigma):
+class Clock:
+    """A mutable clock so a test can advance time across sweeps."""
+    def __init__(self, t=1_700.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def _watcher(tmp_path, states, sigma, clock=None, rearm_after=30.0):
     inv = Inventory(str(tmp_path / "inv.db"))
     inv.upsert(Master(mac="aa", classification="confirmed_master", driver="ifm",
                       ip="10.0.0.1", port_count=8, kind="iolink_master"))
     reg = AlarmRegistry(str(tmp_path / "a.db"))
     driver = FakeDriver(states)
     w = AlarmWatcher(inv, reg, lambda n, ip=None: driver, sigma,
-                     clock=lambda: 1_700.0)
+                     clock=clock or (lambda: 1_700.0), rearm_after=rearm_after)
     return w, reg, driver
 
 
@@ -131,11 +140,16 @@ def test_a_sustained_high_does_not_re_raise(tmp_path):
 
 def test_clearing_re_arms_without_resolving_and_a_new_high_is_a_new_alert(tmp_path):
     sigma = FakeSigma()
-    w, reg, driver = _watcher(tmp_path, {3: "High"}, sigma)
+    clk = Clock()
+    w, reg, driver = _watcher(tmp_path, {3: "High"}, sigma, clock=clk,
+                              rearm_after=30.0)
     reg.save_def("aa", "X03", machine_id=1, message="m", severity="high",
                  type="maintenance")
     w.sweep("aa")                                # raise -> open 101
     driver.states[3] = "Low"
+    w.sweep("aa")                                # clear seen -> pending, not yet re-armed
+    assert reg.get("aa", "X03").open_alert_id == 101
+    clk.t += 31                                  # sustained clear past the window
     w.sweep("aa")                                # re-arm
     assert reg.get("aa", "X03").open_alert_id is None
     assert sigma.resolved == []                  # human resolves, not the edge
@@ -143,6 +157,41 @@ def test_clearing_re_arms_without_resolving_and_a_new_high_is_a_new_alert(tmp_pa
     w.sweep("aa")                                # a new, distinct alarm
     assert len(sigma.created) == 2
     assert reg.get("aa", "X03").open_alert_id == 102
+
+
+def test_flapping_within_the_window_raises_only_one_alert(tmp_path):
+    """A chattering wire (Low/High faster than rearm_after) must not spam SIGMA."""
+    sigma = FakeSigma()
+    clk = Clock()
+    w, reg, driver = _watcher(tmp_path, {3: "High"}, sigma, clock=clk,
+                              rearm_after=30.0)
+    reg.save_def("aa", "X03", machine_id=1, message="m", severity="high",
+                 type="maintenance")
+    for _ in range(6):                           # flap every ~5s, never a full clear
+        w.sweep("aa"); clk.t += 5
+        driver.states[3] = "Low" if driver.states[3] == "High" else "High"
+        w.sweep("aa"); clk.t += 5
+    assert len(sigma.created) == 1               # one fault -> one alert
+    assert reg.get("aa", "X03").open_alert_id == 101
+
+
+def test_a_mid_window_flick_back_cancels_the_re_arm(tmp_path):
+    """Clear must be *sustained*: a flick back to High before the window resets it."""
+    sigma = FakeSigma()
+    clk = Clock()
+    w, reg, driver = _watcher(tmp_path, {3: "High"}, sigma, clock=clk,
+                              rearm_after=30.0)
+    reg.save_def("aa", "X03", machine_id=1, message="m", severity="high",
+                 type="maintenance")
+    w.sweep("aa")                                # raise -> open 101
+    driver.states[3] = "Low"; clk.t += 10
+    w.sweep("aa")                                # pending clear at +10
+    driver.states[3] = "High"; clk.t += 5
+    w.sweep("aa")                                # flick back -> cancel; still deduped
+    driver.states[3] = "Low"; clk.t += 20        # only 20s clear since the cancel
+    w.sweep("aa")                                # pending restarts, not re-armed
+    assert reg.get("aa", "X03").open_alert_id == 101
+    assert len(sigma.created) == 1
 
 
 def test_a_port_without_an_alarm_def_is_ignored(tmp_path):

@@ -92,7 +92,17 @@ class FakeDriver:
         return list(self.events.get(port, []))
 
 
-def _watcher(tmp_path, port_events, sigma, iodd_events=None):
+class Clock:
+    """A mutable clock so a test can advance time across sweeps."""
+    def __init__(self, t=1_700.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def _watcher(tmp_path, port_events, sigma, iodd_events=None, clock=None,
+             rearm_after=30.0):
     inv = Inventory(str(tmp_path / "inv.db"))
     inv.upsert(Master(mac="aa", classification="confirmed_master", driver="ifm",
                       ip="10.0.0.1", port_count=8, kind="iolink_master"))
@@ -104,7 +114,7 @@ def _watcher(tmp_path, port_events, sigma, iodd_events=None):
                              events=iodd_events or {})
     describe = lambda v, d: desc if (v, d) == (310, 399) else None
     w = EventWatcher(inv, reg, lambda n, ip=None: driver, sigma, describe,
-                     clock=lambda: 1_700.0)
+                     clock=clock or (lambda: 1_700.0), rearm_after=rearm_after)
     return w, reg, driver
 
 
@@ -129,16 +139,53 @@ def test_a_sustained_event_does_not_re_raise(tmp_path):
 
 def test_a_disappeared_event_re_arms_without_resolving(tmp_path):
     sigma = FakeSigma()
+    clk = Clock()
     driver_events = {2: [IoLinkEvent(0x4000, "Error")]}
-    w, reg, driver = _watcher(tmp_path, driver_events, sigma)
+    w, reg, driver = _watcher(tmp_path, driver_events, sigma, clock=clk,
+                              rearm_after=30.0)
     reg.save_config("aa", "X02", machine_id=40, type="maintenance", enabled=True)
     w.sweep("aa")
     driver.events[2] = []                       # event cleared
+    w.sweep("aa")                               # pending, not yet re-armed
+    assert reg.open_codes("aa", "X02") == {0x4000: 101}
+    clk.t += 31                                 # sustained absence past the window
     w.sweep("aa")
     assert reg.open_codes("aa", "X02") == {}    # re-armed
     driver.events[2] = [IoLinkEvent(0x4000, "Error")]
     w.sweep("aa")                               # a new, distinct occurrence
     assert len(sigma.created) == 2
+
+
+def test_a_flapping_event_within_the_window_raises_only_one_alert(tmp_path):
+    """An event code that appears/disappears faster than rearm_after: one alert."""
+    sigma = FakeSigma()
+    clk = Clock()
+    w, reg, driver = _watcher(tmp_path, {2: [IoLinkEvent(0x4000, "Error")]}, sigma,
+                              clock=clk, rearm_after=30.0)
+    reg.save_config("aa", "X02", machine_id=40, type="maintenance", enabled=True)
+    for _ in range(6):
+        w.sweep("aa"); clk.t += 5
+        driver.events[2] = [] if driver.events[2] else [IoLinkEvent(0x4000, "Error")]
+        w.sweep("aa"); clk.t += 5
+    assert len(sigma.created) == 1
+    assert reg.open_codes("aa", "X02") == {0x4000: 101}
+
+
+def test_flap_damping_is_per_code_one_flapping_code_never_masks_another(tmp_path):
+    """Over-temp flapping must not delay a distinct short-circuit fault, nor
+    share its debounce timer."""
+    sigma = FakeSigma()
+    clk = Clock()
+    w, reg, driver = _watcher(tmp_path, {2: [IoLinkEvent(0x4000, "Error")]}, sigma,
+                              clock=clk, rearm_after=30.0)
+    reg.save_config("aa", "X02", machine_id=40, type="maintenance", enabled=True)
+    w.sweep("aa")                               # over-temp raised (101)
+    driver.events[2] = []                       # over-temp gone -> its timer starts
+    w.sweep("aa"); clk.t += 5
+    # A *different* code appears while over-temp is mid-debounce: raises at once.
+    driver.events[2] = [IoLinkEvent(0x1800, "Error")]
+    assert w.sweep("aa") == 1                   # short-circuit raised immediately
+    assert set(reg.open_codes("aa", "X02")) == {0x4000, 0x1800}
 
 
 def test_two_events_on_one_port_raise_two_alerts(tmp_path):
