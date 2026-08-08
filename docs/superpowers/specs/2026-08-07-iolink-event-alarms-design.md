@@ -1,7 +1,7 @@
 # IO-Link event alarms → SIGMA alerts — design (scope)
 
 **Date:** 2026-08-07
-**Status:** SCOPE — for review, not yet approved to build
+**Status:** Phase 1 BUILT & live-verified 2026-08-07 (Phase 2 = real per-brand event read, needs hardware)
 **Author:** scoped with Hicham (superpowers:brainstorming)
 **Branch (when built):** `feat/remote-io-ifm-support`
 **Builds on:** `2026-08-07-di-alarms-to-sigma-alerts-design.md` (Pin 2 DI alarms) — reuses its

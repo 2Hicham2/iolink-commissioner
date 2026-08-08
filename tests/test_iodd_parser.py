@@ -31,7 +31,49 @@ NAMESPACED = b"""<?xml version="1.0"?>
 </IODevice>"""
 
 
+EVENTS = b"""<?xml version="1.0"?>
+<IODevice>
+  <DocumentInfo version="V1.0"/>
+  <ProfileBody>
+    <DeviceIdentity vendorId="310" deviceId="399" vendorName="ifm"/>
+    <DeviceFunction>
+      <EventCollection>
+        <Event code="20752" appearance="appears" type="Error">
+          <Name textId="TI_EV1"/>
+          <Description textId="TD_EV1"/>
+        </Event>
+        <Event code="16912" appearance="appears" type="Warning">
+          <Name textId="TI_EV2"/>
+        </Event>
+      </EventCollection>
+    </DeviceFunction>
+  </ProfileBody>
+  <ExternalTextCollection>
+    <PrimaryLanguage xml:lang="en">
+      <Text id="TI_EV1" value="Short circuit"/>
+      <Text id="TD_EV1" value="Short at the output"/>
+      <Text id="TI_EV2" value="Over-temperature"/>
+    </PrimaryLanguage>
+  </ExternalTextCollection>
+</IODevice>"""
+
+
 # --- no fixture needed -------------------------------------------------------
+
+def test_events_are_parsed_from_the_event_collection():
+    d = parse_iodd(EVENTS)
+    assert set(d.events) == {20752, 16912}
+    e = d.events[20752]
+    assert e.type == "Error"
+    assert e.name == "Short circuit"
+    assert e.description == "Short at the output"
+    warn = d.events[16912]
+    assert warn.type == "Warning" and warn.name == "Over-temperature"
+
+
+def test_no_event_collection_gives_empty_events():
+    assert parse_iodd(MINIMAL).events == {}
+
 
 def test_identity_comes_from_the_file():
     d = parse_iodd(MINIMAL)

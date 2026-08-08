@@ -14,6 +14,7 @@ from iolink.iodd.units import UnitTable
 from iolink.isdu_service import IsduError, IsduService
 from iolink.gateway import influx_client, sigma_client
 from iolink.gateway.alarms import AlarmRegistry
+from iolink.gateway.event_alarms import EventAlarmRegistry
 from iolink.gateway.registry import SigmaRegistry
 from iolink.gateway.telemetry import TelemetryService
 from iolink.ports import PortService, PortError
@@ -60,6 +61,12 @@ class AlarmRequest(BaseModel):
     message: str
     severity: str
     type: str
+
+
+class EventAlarmRequest(BaseModel):
+    machineId: int
+    type: str = "maintenance"
+    enabled: bool = True
 
 
 class IsduReadRequest(BaseModel):
@@ -131,11 +138,12 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     _influx_cfg = influx_client.load_config()
     _sigma_cfg = sigma_client.load_config()
     alarm_registry = AlarmRegistry(db_path)
+    event_registry = EventAlarmRegistry(db_path)
     telemetry = TelemetryService(
         inv, SigmaRegistry(db_path), driver_lookup, param_svc,
         influx=influx_client.InfluxClient(_influx_cfg) if _influx_cfg else None,
         sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None,
-        alarm_registry=alarm_registry)
+        alarm_registry=alarm_registry, event_registry=event_registry)
 
     # Signal definition (draft + publish to SIGMA). Its own registry handle on
     # the same DB, and a fresh SIGMA client per request — both optional-config.
@@ -253,6 +261,44 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     def delete_alarm(mac: str, port: int):
         alarm_registry.delete(mac, _designation(port))
         return {"ok": True}
+
+    # --- IO-Link event alarms (an IO-Link port's events -> SIGMA alerts) -----
+    # The watcher auto-raises alerts from the sensor's events; message + severity
+    # come from the event + IODD, so the config is just the machine + type.
+
+    @app.get("/api/masters/{mac}/ports/{port}/event-alarm")
+    def get_event_alarm(mac: str, port: int):
+        c = event_registry.get_config(mac, _designation(port))
+        if c is None:
+            return None
+        return {"machineId": c.machine_id, "type": c.type,
+                "enabled": c.enabled, "port": c.port}
+
+    @app.post("/api/masters/{mac}/ports/{port}/event-alarm")
+    def save_event_alarm(mac: str, port: int, body: EventAlarmRequest):
+        event_registry.save_config(mac, _designation(port),
+                                   machine_id=body.machineId, type=body.type,
+                                   enabled=body.enabled)
+        return get_event_alarm(mac, port)
+
+    @app.delete("/api/masters/{mac}/ports/{port}/event-alarm")
+    def delete_event_alarm(mac: str, port: int):
+        event_registry.delete_config(mac, _designation(port))
+        return {"ok": True}
+
+    @app.get("/api/masters/{mac}/ports/{port}/events")
+    def event_catalogue(mac: str, port: int):
+        """The events this port's device can raise, decoded from its IODD — so
+        the UI can show what alarms it will forward. Empty without a device/IODD."""
+        p = next((x for x in inv.list_ports(mac) if x.port == port), None)
+        if p is None or p.vendor_id is None:
+            return []
+        desc = param_svc.describe(p.vendor_id, p.device_id)
+        if desc is None:
+            return []
+        return [{"code": e.code, "hex": f"0x{e.code:04X}", "type": e.type,
+                 "name": e.name, "description": e.description}
+                for e in sorted(desc.events.values(), key=lambda ev: ev.code)]
 
     @app.get("/api/config")
     def config():

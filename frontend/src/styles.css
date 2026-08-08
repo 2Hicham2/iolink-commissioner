@@ -464,6 +464,22 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   cursor: pointer; }
 .di-mode button.active { background: var(--card); color: #3743F6;
   box-shadow: 0 1px 3px rgba(21, 32, 58, 0.12); }
+
+/* IO-Link event alarm block */
+.event-toggle { display: flex; align-items: center; gap: 8px; margin: 8px 0;
+  font-size: 14px; color: var(--text); cursor: pointer; }
+.event-toggle input { width: 16px; height: 16px; accent-color: #3743F6; }
+.event-catalogue { margin-top: 10px; }
+.event-catalogue ul { margin: 4px 0 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 4px; }
+.event-catalogue li { display: flex; align-items: center; gap: 8px;
+  font-size: 13px; padding: 6px 8px; background: var(--bg); border-radius: 8px; }
+.event-hex { color: #8A97A6; font-family: ui-monospace, monospace; font-size: 12px; }
+.event-type { margin-left: auto; font-size: 11px; font-weight: 600;
+  padding: 1px 7px; border-radius: 999px; text-transform: uppercase; }
+.event-error { background: #FDEBEA; color: #C0392B; }
+.event-warning { background: #FEF5E6; color: #B9770E; }
+.event-notification { background: #EAF1FC; color: #2E6BD6; }
 .type-custom { margin-top: 6px; }
 .field input.signal-machine { color: var(--accent); font-weight: 500; }
 .machine-combo { position: relative; }

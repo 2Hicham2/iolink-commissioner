@@ -5,6 +5,7 @@ import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IoddManager from "./IoddManager.jsx";
 import ProcessDataStrip from "./ProcessDataStrip.jsx";
+import EventAlarmBlock from "./EventAlarmBlock.jsx";
 
 const IOLINK = "IO-Link";
 const CQ_VALUES = PIN4_MODES.map((m) => m.value);
@@ -606,6 +607,12 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
             </>
           )}
         </div>
+      )}
+
+      {/* IO-Link sensors also report faults as structured events — forward them
+          to SIGMA's alert API, auto-decoded from the IODD. */}
+      {isIoLink && (
+        <EventAlarmBlock mac={mac} port={port.port} machines={machines} />
       )}
     </div>
   );

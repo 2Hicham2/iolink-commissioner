@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from iolink.api import create_app
 from iolink.catalog import Catalog
 from iolink.inventory import Inventory
-from iolink.models import Port, PortInfo, RawDevice
+from iolink.models import IoLinkEvent, Port, PortInfo, RawDevice
 from iolink.services import DiscoveryService
 
 
@@ -133,6 +133,16 @@ class FakeVendor:
                 port=i, connected_device=devs.get(i, ""), mode=mode,
                 name=self._names.get((ip, i), ""), value=value))
         return ports
+
+    def read_events(self, ip, port):
+        # The PN7070 (port 2) raises an over-temperature event that toggles ~every
+        # 4 s, so the IO-Link event -> SIGMA alert path (appear -> raise a real
+        # alert, disappear -> re-arm) is visible quickly. Other ports: no events.
+        if port != 2:
+            return []
+        if int(time.monotonic() / 4) % 2 == 0:
+            return [IoLinkEvent(code=0x4000, type="Error")]
+        return []
 
     def write_port_mode(self, ip, port, mode):
         self._modes[(ip, port)] = mode

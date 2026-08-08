@@ -66,6 +66,19 @@ class Menu:
 
 
 @dataclass(frozen=True)
+class IoddEvent:
+    """One entry of the IODD EventCollection — what a device event *means*.
+
+    An IO-Link sensor reports faults as events (code + qualifier) over the
+    protocol; the IODD is what turns a bare code into human text and a class.
+    """
+    code: int
+    type: str = ""               # "Error" | "Warning" | "Notification"
+    name: str = ""
+    description: str = ""
+
+
+@dataclass(frozen=True)
 class DeviceDescription:
     vendor_id: int
     device_id: int
@@ -73,4 +86,5 @@ class DeviceDescription:
     product_name: str = ""
     iodd_version: str = ""
     menus: dict = field(default_factory=dict)     # role -> list[Menu]
+    events: dict = field(default_factory=dict)    # code(int) -> IoddEvent
     warnings: list = field(default_factory=list)

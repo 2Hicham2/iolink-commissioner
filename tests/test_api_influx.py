@@ -4,6 +4,8 @@ No secrets files exist in the test environment, so telemetry is inert — which 
 exactly the state to pin: the endpoint answers, reports unconfigured, and never
 carries a credential.
 """
+import types
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -131,5 +133,33 @@ def test_alarm_sweep_visits_each_master_and_one_failure_does_not_stop_it():
 
     svc._alarms = W()
     assert svc.sweep_alarms_once() == 1     # bb raised one; aa failed but continued
+    assert seen == ["aa", "bb"]
+    assert svc.status()["last_error"] == "RuntimeError"
+
+
+# --- IO-Link event sweep -----------------------------------------------------
+
+def test_event_sweep_is_off_without_sigma():
+    svc = TelemetryService(OneMasterInv(["aa"]), None, None, None,
+                           influx=FakeCollectorInflux())
+    assert svc.sweep_events_once() == 0
+
+
+def test_event_sweep_visits_each_master_and_one_failure_does_not_stop_it():
+    inv = OneMasterInv(["aa", "bb"])
+    param = types.SimpleNamespace(describe=lambda v, d: None)
+    svc = TelemetryService(inv, None, None, param, sigma=object(),
+                           event_registry=object())
+    seen = []
+
+    class W:
+        def sweep(self, mac):
+            seen.append(mac)
+            if mac == "aa":
+                raise RuntimeError("boom")
+            return 2
+
+    svc._events = W()
+    assert svc.sweep_events_once() == 2
     assert seen == ["aa", "bb"]
     assert svc.status()["last_error"] == "RuntimeError"

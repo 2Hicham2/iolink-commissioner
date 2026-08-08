@@ -21,6 +21,18 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-07 (pm-4) — IO-Link event alarms → SIGMA alerts (Phase 1, built + live-verified)
+
+An **IO-Link sensor's events** (structured code + qualifier) now auto-raise SIGMA alerts — message + severity come from the event + IODD, so the only per-port choice is the machine. Distinct from the Pin 2 DI alarm (a dumb wire, manual message). Spec: `docs/superpowers/specs/2026-08-07-iolink-event-alarms-design.md` (Phase 1 done; Phase 2 = real per-brand event read, needs hardware). Branch `feat/remote-io-ifm-support`, NOT pushed. TDD. **508 backend + 70 frontend tests pass.**
+
+- **Severity mapping (IO-Link → SIGMA, confirmed enums):** Error→`critical`, Warning→`warning`, Notification→`info`. Type default `maintenance` (per-port override). Message = `"<IODD text> (0x<code>)"`, FR-preferred, generic `"Événement IO-Link 0x<code>"` when the IODD lacks the code.
+- **IODD event parsing** (`iolink/iodd/parser.py` + `types.py`): extract `<EventCollection>` → `{code: IoddEvent(code, type, name, description)}` on `DeviceDescription.events` (was listed as a known child but skipped). `ParamService.describe(vendor, device)` added so the watcher can decode.
+- **`iolink/gateway/event_alarms.py`:** `event_to_alert` (pure mapping incl. unknown-code fallback), `EventAlarmRegistry` (config table + `sigma_event_open` dedupe **per (port, event code)** — a port can have several events open at once), `EventWatcher` (appear→raise, dedupe, disappear→re-arm; failed raise not recorded → retries). Locked for thread-safety.
+- **Telemetry:** `EventWatcher` runs in the loop when SIGMA + event registry + `param_service.describe` are present (no InfluxDB). **API:** GET/POST/DELETE `/api/masters/{mac}/ports/{port}/event-alarm` + GET `.../events` (the IODD-decoded event catalogue). **Demo:** `demo.py` port 2 raises a toggling over-temp event (0x4000) so it's provable.
+- **Frontend:** new `EventAlarmBlock.jsx` on IO-Link ports — a "Transférer les événements IO-Link vers SIGMA" toggle + machine picker + type + the decoded **event catalogue** (severity-coloured chips). Own component to keep `PortConfigPanel` lean; 5 tests.
+- **Live e2e (with cleanup):** configured event forwarding on X02 → the demo event fired → `EventWatcher` raised **real SIGMA alert #5** (`severity=critical` from the Error qualifier, machineId 40, status open); dedupe = 1; cleaned up (ack→resolve→delete) back to the 2 pre-existing alerts. UI confirmed: X02 shows both "Signal SIGMA" and "Alarmes événements IO-Link".
+- **Phase 2 (pending, needs hardware):** the real per-brand `read_events` (ifm IoT-Core event datapoint TBD) + live-validate on a sensor that actually raises an event. Everything above the driver is done.
+
 ### 2026-08-07 (pm-3) — DI alarms → SIGMA alerts (full feature, backend + UI)
 
 New capability: a **DI port marked as an alarm** raises a **SIGMA alert** when it goes High — distinct from telemetry (Pin 4 = value on a timeline; the alarm DI = "something's wrong, come look"). Spec: `docs/superpowers/specs/2026-08-07-di-alarms-to-sigma-alerts-design.md`. Branch `feat/remote-io-ifm-support`, NOT pushed. TDD throughout. **487 backend + 65 frontend tests pass.**

@@ -15,7 +15,8 @@ fixtures in docs/iodd-samples rather than taken from the specification:
 """
 import xml.etree.ElementTree as ET
 
-from iolink.iodd.types import Datatype, DeviceDescription, Menu, Param
+from iolink.iodd.types import (Datatype, DeviceDescription, IoddEvent, Menu,
+                               Param)
 
 _XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 
@@ -234,6 +235,36 @@ def _process_data_variable(root, datatypes: dict, texts: dict):
     }
 
 
+def _collect_events(root, texts: dict) -> dict:
+    """code(int) -> IoddEvent, from the EventCollection. The `code` attribute is
+    decimal in the spec; a hex spelling is tolerated so a non-conforming file
+    still decodes rather than dropping the event."""
+    out: dict = {}
+    collection = _find(root, "EventCollection")
+    if collection is None:
+        return out
+    for ev in collection:
+        if _tag(ev) != "Event" or "code" not in ev.attrib:
+            continue
+        raw = ev.attrib["code"]
+        try:
+            code = int(raw)
+        except ValueError:
+            try:
+                code = int(raw, 16)
+            except ValueError:
+                continue
+        name_elem = next((c for c in ev if _tag(c) == "Name"), None)
+        desc_elem = next((c for c in ev if _tag(c) == "Description"), None)
+        out[code] = IoddEvent(
+            code=code, type=ev.attrib.get("type", ""),
+            name=_label(texts, name_elem.attrib.get("textId")
+                        if name_elem is not None else None),
+            description=_label(texts, desc_elem.attrib.get("textId")
+                               if desc_elem is not None else None))
+    return out
+
+
 def _collect_variables(root, datatypes: dict, texts: dict) -> dict:
     """variableId -> everything needed to build a Param, minus the menu-supplied
     scaling and unit."""
@@ -405,6 +436,7 @@ def parse_iodd(xml: bytes, translations: dict | None = None) -> DeviceDescriptio
 
     texts = _build_text_map(root, translations)
     datatypes = _collect_datatypes(root)
+    events = _collect_events(root, texts)
     variables = _collect_variables(root, datatypes, texts)
     process_data = _process_data_variable(root, datatypes, texts)
     if process_data is not None:
@@ -456,4 +488,4 @@ def parse_iodd(xml: bytes, translations: dict | None = None) -> DeviceDescriptio
         vendor_id=vendor_id, device_id=device_id,
         vendor_name=identity.attrib.get("vendorName", ""),
         product_name=product_name, iodd_version=version,
-        menus=roles, warnings=warnings)
+        menus=roles, events=events, warnings=warnings)

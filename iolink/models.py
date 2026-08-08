@@ -77,6 +77,14 @@ class Master:
 
 
 @dataclass
+class IoLinkEvent:
+    """One live IO-Link event read from a port: a code plus the wire qualifier
+    type. The human text comes from the IODD, not from here."""
+    code: int
+    type: str = ""               # "Error" | "Warning" | "Notification"
+
+
+@dataclass
 class PortInfo:
     port: int
     connected_device: str = ""

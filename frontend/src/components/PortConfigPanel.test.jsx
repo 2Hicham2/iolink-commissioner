@@ -17,6 +17,10 @@ vi.mock("../api.js", () => ({
     getAlarm: vi.fn(async () => ({ ok: true, body: null })),
     saveAlarm: vi.fn(async () => ({ ok: true, body: { openAlertId: null } })),
     deleteAlarm: vi.fn(async () => ({ ok: true, body: { ok: true } })),
+    getEventAlarm: vi.fn(async () => ({ ok: true, body: null })),
+    saveEventAlarm: vi.fn(async () => ({ ok: true, body: { enabled: true } })),
+    deleteEventAlarm: vi.fn(async () => ({ ok: true, body: { ok: true } })),
+    eventCatalogue: vi.fn(async () => ({ ok: true, body: [] })),
   },
 }));
 

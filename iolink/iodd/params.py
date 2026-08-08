@@ -102,6 +102,17 @@ class ParamService:
         # it per poll would triple the acyclic traffic for no new information.
         self._conditions: dict = {}
 
+    def describe(self, vendor_id, device_id):
+        """The IODD device description for a vendor/device, or None. The IO-Link
+        event watcher uses it to turn event codes into human text."""
+        if vendor_id is None or device_id is None:
+            return None
+        for provider in self._providers:
+            desc = provider.describe(vendor_id, device_id)
+            if desc is not None:
+                return desc
+        return None
+
     # --- resolution ---------------------------------------------------------
 
     def _context(self, mac: str, port: int):
