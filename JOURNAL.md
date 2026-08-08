@@ -21,6 +21,16 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-08 (pm-6) — Unify an IO-Link port's signal + events (one machine, one save)
+
+UX fix Hicham asked for: on an IO-Link port the event-alarm block duplicated the machine picker and had its own save button. An IO-Link port is one measuring point on one machine, so its telemetry signal and its event alarms belong to the **same** machine — folded the event controls into the Signal SIGMA block. Commit `823992b`, NOT pushed. **71 frontend tests pass**, frontend rebuilt to `served/`, verified live on X02.
+
+- **One machine picker** (the signal's) — the event block's second picker is gone; events reuse `machineId`.
+- **One save**: `saveSignal`/`publishSignal` now also `persistEventAlarm()` — "Enregistrer le signal" saves the signal draft *and* the event alarm; publish does too. Forwarding **off** at save → `deleteEventAlarm` (clears any stored alarm). New `persistEventAlarm()` refuses (shows an error) if forwarding is on but no machine is chosen.
+- On a **published** (locked) port the signal buttons are gone, so events keep a small dedicated "Enregistrer les alarmes" save; the machine is already fixed by the published signal.
+- Event state lifted into `PortConfigPanel` (evtEnabled/evtType/evtCatalogue…), loaded in the signal effect (adopts the event alarm's machine only if no signal draft set one). Deleted `EventAlarmBlock.jsx`/`.test.jsx`; coverage migrated into `PortConfigPanel.test.jsx` (single-picker, folded-save, off→delete, catalogue, load-existing).
+- **Open follow-up (noted, not done):** deleting an event-alarm *config* doesn't clear its `sigma_event_open` dedupe rows, so a re-enable can be wrongly deduped (bit a repeated demo run). Minor; a live re-arm clears it. Also the IODD-event decode was proven end-to-end with a crafted IODD (0x4000 → "Surchauffe capteur") — existing Phase-1 parsing, no code change.
+
 ### 2026-08-08 (pm-5) — Flap damping (clear-debounce) for BOTH alarm paths + line question
 
 **Flap damping — built + live-verified.** Both alarm paths re-armed the instant the signal dropped, so a chattering input raised a *new* SIGMA alert on every rising edge (observed live: the toggling demo made 3 alerts for 1 fault). Fixed with **clear-debounce at the re-arm step**: first raise stays instant, but re-arm now requires the signal to stay clear continuously for `rearm_after` seconds. A signal flapping within the window yields exactly one alert; only a sustained clear re-arms (a later edge is then a genuine new episode). SIGMA alert always stays open for a human. Spec: `docs/superpowers/specs/2026-08-08-flap-damping-design.md`. TDD. **512 backend + 70 frontend tests pass.** Branch `feat/remote-io-ifm-support`, NOT pushed.
