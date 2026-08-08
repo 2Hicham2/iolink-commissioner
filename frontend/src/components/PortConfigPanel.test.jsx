@@ -40,6 +40,66 @@ describe("Signal SIGMA block", () => {
     await waitFor(() => expect(screen.getByText(/PET-01/)).toBeInTheDocument());
   });
 
+  it("gives an IO-Link port ONE machine picker and an event toggle (off by default)", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    // Exactly one machine field — events reuse the signal's machine, not a second one.
+    await waitFor(() =>
+      expect(screen.getAllByPlaceholderText("Rechercher une machine…")).toHaveLength(1));
+    const toggle = screen.getByLabelText(/Transférer les événements IO-Link/);
+    expect(toggle).not.toBeChecked();
+    // No separate "type" for events until forwarding is turned on.
+    expect(screen.queryByLabelText("Type d'alarme")).toBeNull();
+  });
+
+  it("toggling event forwarding reveals a type but adds NO second machine picker", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText(/Transférer les événements IO-Link/));
+    expect(screen.getByLabelText("Type d'alarme")).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText("Rechercher une machine…")).toHaveLength(1);
+  });
+
+  it("saving the signal also saves the event alarm on the SAME machine", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    fireEvent.change(await screen.findByPlaceholderText("Rechercher une machine…"),
+      { target: { value: "PET-01 — Pétrin L1" } });
+    fireEvent.click(screen.getByLabelText(/Transférer les événements IO-Link/));
+    fireEvent.click(screen.getByRole("button", { name: /Enregistrer le signal/ }));
+    await waitFor(() => expect(api.saveEventAlarm).toHaveBeenCalled());
+    expect(api.saveSignalDraft).toHaveBeenCalled();          // one save does both
+    const [, , sig] = api.saveSignalDraft.mock.calls[0];
+    const [, , evt] = api.saveEventAlarm.mock.calls[0];
+    expect(sig.machineId).toBe(40);
+    expect(evt).toMatchObject({ machineId: 40, type: "maintenance", enabled: true });
+  });
+
+  it("saving the signal with forwarding OFF clears any event alarm", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    fireEvent.change(await screen.findByPlaceholderText("Rechercher une machine…"),
+      { target: { value: "PET-01 — Pétrin L1" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enregistrer le signal/ }));
+    await waitFor(() => expect(api.deleteEventAlarm).toHaveBeenCalled());
+    expect(api.saveEventAlarm).not.toHaveBeenCalled();
+  });
+
+  it("shows the decoded event catalogue for an IO-Link port", async () => {
+    api.eventCatalogue.mockResolvedValueOnce({ ok: true, body: [
+      { code: 16384, hex: "0x4000", type: "Error", name: "Surchauffe", description: "" }] });
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    expect(await screen.findByText(/Surchauffe/)).toBeInTheDocument();
+    expect(screen.getByText(/0x4000/)).toBeInTheDocument();
+  });
+
+  it("loads an existing event config, sharing its machine into the picker", async () => {
+    api.getSignal.mockResolvedValueOnce({ ok: true, body: null });
+    api.getEventAlarm.mockResolvedValueOnce({ ok: true, body: {
+      machineId: 40, type: "safety", enabled: true, port: "X01" } });
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    const toggle = await screen.findByLabelText(/Transférer les événements IO-Link/);
+    await waitFor(() => expect(toggle).toBeChecked());
+    // The one machine picker shows the event alarm's machine.
+    expect(screen.getByDisplayValue("PET-01 — Pétrin L1")).toBeInTheDocument();
+  });
+
   it("shows the Signal SIGMA block on a DI port, with Comptage as the only digital type", async () => {
     const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
     render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);

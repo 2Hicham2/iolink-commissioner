@@ -5,7 +5,6 @@ import { api } from "../api.js";
 import SensorIdentity from "./SensorIdentity.jsx";
 import IoddManager from "./IoddManager.jsx";
 import ProcessDataStrip from "./ProcessDataStrip.jsx";
-import EventAlarmBlock from "./EventAlarmBlock.jsx";
 
 const IOLINK = "IO-Link";
 const CQ_VALUES = PIN4_MODES.map((m) => m.value);
@@ -63,6 +62,16 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [alarmError, setAlarmError] = useState("");
   const [alarmSaved, setAlarmSaved] = useState(false);
 
+  // IO-Link event forwarding. A port is one measuring point on one machine, so
+  // events reuse the signal's machine (no second picker) and are saved together
+  // with the signal (no separate button).
+  const [evtEnabled, setEvtEnabled] = useState(false);
+  const [evtType, setEvtType] = useState(ALARM_TYPES[0].value);
+  const [evtCatalogue, setEvtCatalogue] = useState([]);
+  const [evtBusy, setEvtBusy] = useState(false);
+  const [evtSaved, setEvtSaved] = useState(false);
+  const [evtError, setEvtError] = useState("");
+
   useEffect(() => {
     const initCq = initialCq(port);
     setCq(initCq);
@@ -90,6 +99,11 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     setAlarmOpenId(null);
     setAlarmError("");
     setAlarmSaved(false);
+    setEvtEnabled(false);
+    setEvtType(ALARM_TYPES[0].value);
+    setEvtCatalogue([]);
+    setEvtSaved(false);
+    setEvtError("");
   }, [port]);
 
   const isIoLink = cq === IOLINK;
@@ -172,6 +186,27 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
           setMachineId(al.machineId ?? "");
           const m = list.find((x) => x.id === al.machineId);
           if (m) setMachineText(m.label);
+        }
+      }
+      // An IO-Link port also carries event forwarding, which shares this port's
+      // machine — load the decoded catalogue and any stored config.
+      if (initialCq(port) === IOLINK) {
+        const cr = await api.eventCatalogue(mac, port.port);
+        if (cancelled) return;
+        setEvtCatalogue(cr.ok && Array.isArray(cr.body) ? cr.body : []);
+        const er = await api.getEventAlarm(mac, port.port);
+        if (cancelled) return;
+        const ecfg = er.ok ? er.body : null;
+        if (ecfg) {
+          setEvtEnabled(!!ecfg.enabled);
+          setEvtType(ecfg.type || ALARM_TYPES[0].value);
+          // Adopt the event alarm's machine only if the signal draft didn't
+          // already set one — the two must resolve to the same machine.
+          if (!sig && ecfg.machineId != null) {
+            setMachineId(ecfg.machineId);
+            const m = list.find((x) => x.id === ecfg.machineId);
+            if (m) setMachineText(m.label);
+          }
         }
       }
     })();
@@ -260,30 +295,57 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       ? machines
       : machines.filter((m) => `${m.code} ${m.label}`.toLowerCase().includes(_q));
 
+  // Save (or clear) this port's IO-Link event forwarding. It shares the signal's
+  // machine, so it is persisted alongside the signal rather than on its own.
+  // Returns false (with an error shown) when forwarding is on but no machine is
+  // chosen, so a save that silently drops the alarm can't happen.
+  async function persistEventAlarm() {
+    if (!isIoLink) return true;
+    setEvtError("");
+    if (evtEnabled) {
+      if (!machineId) { setEvtError("Choisir une machine pour les alarmes."); return false; }
+      const r = await api.saveEventAlarm(mac, port.port,
+        { machineId: Number(machineId), type: evtType, enabled: true });
+      if (!r.ok) { setEvtError(r.body?.detail || "erreur"); return false; }
+    } else {
+      await api.deleteEventAlarm(mac, port.port);
+    }
+    setEvtSaved(true);
+    return true;
+  }
+
   async function saveSignal() {
-    setSigBusy(true); setSigError("");
+    setSigBusy(true); setSigError(""); setEvtSaved(false);
     try {
       const body = { type: sigType, name, iotNumber,
                      machineId: Number(machineId), unit: signalUnit };
       const r = await api.saveSignalDraft(mac, port.port, body);
-      if (!r.ok) setSigError(r.body?.detail || "erreur");
-      return r.ok;
+      if (!r.ok) { setSigError(r.body?.detail || "erreur"); return false; }
+      return await persistEventAlarm();
     } finally { setSigBusy(false); }
+  }
+
+  // On a published (locked) port the signal buttons are gone, so events get
+  // their own small save — the machine is already fixed by the published signal.
+  async function saveEventOnly() {
+    setEvtBusy(true); setEvtSaved(false);
+    try { await persistEventAlarm(); } finally { setEvtBusy(false); }
   }
 
   async function publishSignal() {
     if (!window.confirm(
       "Créer ce signal dans SIGMA ?\n\nCette action est définitive : " +
       "un signal SIGMA ne peut être ni renommé ni supprimé.")) return;
-    setSigBusy(true); setSigError("");
+    setSigBusy(true); setSigError(""); setEvtSaved(false);
     try {
       const body = { type: sigType, name, iotNumber,
                      machineId: Number(machineId), unit: signalUnit };
       const saved = await api.saveSignalDraft(mac, port.port, body);
       if (!saved.ok) { setSigError(saved.body?.detail || "erreur"); return; }
       const r = await api.publishSignal(mac, port.port);
-      if (!r.ok) setSigError(r.body?.detail || "échec de publication");
-      else setSignalId(r.body?.signalId ?? null);
+      if (!r.ok) { setSigError(r.body?.detail || "échec de publication"); return; }
+      setSignalId(r.body?.signalId ?? null);
+      await persistEventAlarm();
     } finally { setSigBusy(false); }
   }
 
@@ -321,6 +383,28 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
             </ul>
           )}
         </div>
+      </div>
+    );
+  }
+
+  // IO-Link event forwarding controls — a toggle and, when on, the alert type.
+  // No machine picker: it reuses the signal's machine (a port is one machine).
+  function eventControls() {
+    return (
+      <div className="event-inline">
+        <label className="event-toggle">
+          <input type="checkbox" checked={evtEnabled}
+            onChange={(e) => { setEvtEnabled(e.target.checked); setEvtSaved(false); }} />
+          <span>Transférer les événements IO-Link vers SIGMA</span>
+        </label>
+        {evtEnabled && (
+          <label className="field">
+            <span>Type d'alarme</span>
+            <select value={evtType} onChange={(e) => setEvtType(e.target.value)}>
+              {ALARM_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     );
   }
@@ -553,7 +637,22 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
               {alarmError && <p className="field-status danger">{alarmError}</p>}
             </>
           ) : published ? (
-            <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
+            <>
+              <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
+              {isIoLink && (
+                <>
+                  {eventControls()}
+                  <div className="signal-actions">
+                    <button type="button" className="btn-primary" onClick={saveEventOnly}
+                      disabled={evtBusy || (evtEnabled && !machineId)}>
+                      <Bell size={14} /> Enregistrer les alarmes
+                    </button>
+                  </div>
+                  {evtSaved && <p className="field-status ok">Alarmes événements enregistrées.</p>}
+                  {evtError && <p className="field-status danger">{evtError}</p>}
+                </>
+              )}
+            </>
           ) : (
             <>
               <label className="field">
@@ -586,6 +685,10 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
 
               {machinePicker()}
 
+              {/* Event forwarding shares the machine above and saves with the
+                  signal — one machine, one save, no duplication. */}
+              {isIoLink && eventControls()}
+
               <div className="signal-readonly">
                 <span>Port <strong>{`X${String(port.port).padStart(2, "0")}`}</strong></span>
                 <span>Unité <strong>{signalUnit || "—"}</strong></span>
@@ -600,19 +703,37 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                   <UploadCloud size={14} /> Créer le signal SIGMA
                 </button>
               </div>
+              {isIoLink && evtEnabled && (
+                <p className="field-note">Les alarmes d'événements utilisent la machine ci-dessus et sont enregistrées avec le signal.</p>
+              )}
               {machines.length === 0 && (
                 <p className="field-note">SIGMA non connecté — brouillon enregistré localement.</p>
               )}
               {sigError && <p className="field-status danger">{sigError}</p>}
+              {evtError && <p className="field-status danger">{evtError}</p>}
+              {evtSaved && <p className="field-status ok">Signal et alarmes enregistrés.</p>}
             </>
           )}
         </div>
       )}
 
-      {/* IO-Link sensors also report faults as structured events — forward them
-          to SIGMA's alert API, auto-decoded from the IODD. */}
-      {isIoLink && (
-        <EventAlarmBlock mac={mac} port={port.port} machines={machines} />
+      {/* What events this IO-Link sensor can raise, decoded from its IODD, so the
+          user sees what the forwarding above will send to SIGMA. */}
+      {isIoLink && evtCatalogue.length > 0 && (
+        <div className="field event-catalogue">
+          <p className="field-note">Événements que ce capteur peut lever :</p>
+          <ul>
+            {evtCatalogue.map((e) => (
+              <li key={e.code}>
+                <strong>{e.name || e.hex}</strong>{" "}
+                <span className="event-hex">{e.hex}</span>
+                {e.type && (
+                  <span className={`event-type event-${e.type.toLowerCase()}`}>{e.type}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );
