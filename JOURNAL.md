@@ -21,6 +21,15 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-10 (am-3) — SIGMA signal per remote-IO channel (machine + unit), like a master port
+
+Made every module channel configurable with a machine + unit + type — i.e. a channel can now become a SIGMA signal, same as a master IO-Link port. Commit `dd02990`, `517` backend + `76` frontend tests, NOT pushed. Live-verified on the AL4042.
+
+- **Backend keying bug fixed** (was blocking channel signals entirely): the signal/alarm API's `_designation(port)` always returned `Xxx`, but the collector labels a remote-IO channel `CHxx`. So a published channel signal never matched its readings → nothing forwarded. Now `_designation(mac, port)` is **kind-aware** (delegates to the collector's `designation(kind, port)`): `CHxx` for `remote_io`, `Xxx` for a master. All 8 callers updated. Tests: channel keys as CH03, master still X02.
+- **Frontend:** `DiChannelPanel` gained the **Signal SIGMA** block (type Comptage + optional unit + machine picker + id IoT), with **one unified "Enregistrer"** (device settings + signal draft) and a separate irreversible **"Créer le signal SIGMA"** — mirrors the master port's one-button pattern. `ConnectorView` now passes `mac` to the panel. A channel's High/Low → 1/0.
+- **Live check:** channel 7 (P4/pin4, "ROTATIF") shows the block; **id IoT = `IOT-<mac>-CH07`** (proves the CHxx keying); 13 real SIGMA machines in the picker; "Créer le signal SIGMA" gated until a machine is chosen. NOTE: after a frontend rebuild the browser cached the old bundle — hard-reload / cache-bust to pick up `served/`.
+- **Next to make a channel actually stream to SIGMA:** pick a channel → machine → publish (irreversible), then the collector forwards its 1/0. Still no channel published yet.
+
 ### 2026-08-10 (am-2) — Remote-IO read perf: getdatamulti batch + driver-profile cache (config page unblocked)
 
 The AL4042 module's config page failed with "Ce maître ne répond pas". Root cause was **not** the device (it pings, IoT-Core answers, `getdatamulti` of 80 leaves = 0.33 s): a full `read_ports` was **~14 s** and, run every collect sweep, **saturated the module's HTTP server**, so the config page's own read collided and timed out. Two fixes (commit `e9a8f8d`, `515` backend tests, NOT pushed):
