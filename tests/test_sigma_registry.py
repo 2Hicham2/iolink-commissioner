@@ -161,3 +161,33 @@ def test_min_forwarded_upto_ignores_drafts(tmp_path):
     reg.save_draft("aa", "X03", type="Vitesse", name="n2", unit="rpm",
                    iot_number="i3", machine_id=40)
     assert reg.min_forwarded_upto() == 500
+
+
+def test_concurrent_threads_do_not_raise_interface_error(tmp_path):
+    """The forward + collect telemetry loops share ONE SigmaRegistry connection.
+    Without a lock, concurrent cursor use throws sqlite3.InterfaceError (seen live
+    as last_error='InterfaceError'). Hammer it from many threads and assert it
+    stays clean."""
+    import threading
+    reg = SigmaRegistry(str(tmp_path / "c.db"))
+    reg.upsert(_sig(signal_id=1))
+    reg.upsert(_sig(port="X03", signal_id=2))
+    errors = []
+
+    def hammer(sid):
+        try:
+            for i in range(200):
+                reg.set_forwarded_upto(sid, i)          # forward loop
+                reg.forwarded_upto(sid)
+                reg.min_forwarded_upto()
+                reg.list_for("aa")                      # collect loop
+                reg.get("aa", "X02")
+        except Exception as exc:                        # any DB-API error fails
+            errors.append(exc)
+
+    threads = [threading.Thread(target=hammer, args=(s,))
+               for s in (1, 2) for _ in range(4)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    assert errors == []
+    assert reg.forwarded_upto(1) == 199

@@ -11,6 +11,7 @@ only ever be *shown*, never synced, and showing it needs the published value to
 compare against.
 """
 import sqlite3
+import threading
 from dataclasses import dataclass
 
 
@@ -31,6 +32,10 @@ class SigmaRegistry:
     def __init__(self, path: str):
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Shared across the collect + forward telemetry threads (and the API):
+        # one SQLite connection cannot take concurrent cursors, so every method
+        # serialises on this lock. See iolink/inventory.py for the same pattern.
+        self._lock = threading.RLock()
         # Same create-if-absent + PRAGMA reconcile the rest of the project uses,
         # so a new column added later migrates in place rather than needing a
         # drop. See iolink/inventory.py.
@@ -62,16 +67,18 @@ class SigmaRegistry:
     # --- the machine chosen for a master -----------------------------------
 
     def set_machine(self, master_mac: str, machine_id: int) -> None:
-        self._conn.execute(
-            'INSERT INTO sigma_machines ("master_mac", "machine_id") VALUES (?, ?)'
-            ' ON CONFLICT("master_mac") DO UPDATE SET "machine_id"=excluded."machine_id"',
-            (master_mac, int(machine_id)))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'INSERT INTO sigma_machines ("master_mac", "machine_id") VALUES (?, ?)'
+                ' ON CONFLICT("master_mac") DO UPDATE SET "machine_id"=excluded."machine_id"',
+                (master_mac, int(machine_id)))
+            self._conn.commit()
 
     def machine_for(self, master_mac: str) -> int | None:
-        row = self._conn.execute(
-            'SELECT "machine_id" FROM sigma_machines WHERE "master_mac"=?',
-            (master_mac,)).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                'SELECT "machine_id" FROM sigma_machines WHERE "master_mac"=?',
+                (master_mac,)).fetchone()
         # None, never 0: 0 is a plausible machineId, so it cannot double as
         # "no machine chosen" without hiding a real one.
         return None if row is None else int(row["machine_id"])
@@ -81,9 +88,10 @@ class SigmaRegistry:
     def forwarded_upto(self, signal_id: int) -> int:
         """The timestamp (ns) of the last value delivered to SIGMA for this
         signal. 0 when nothing has been forwarded yet."""
-        row = self._conn.execute(
-            'SELECT "forwarded_upto" FROM sigma_forward WHERE "signal_id"=?',
-            (int(signal_id),)).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                'SELECT "forwarded_upto" FROM sigma_forward WHERE "signal_id"=?',
+                (int(signal_id),)).fetchone()
         return 0 if row is None else int(row["forwarded_upto"])
 
     def min_forwarded_upto(self) -> int:
@@ -94,76 +102,83 @@ class SigmaRegistry:
         backlog is unsent — so a newly published signal is never skipped by a
         query bounded on signals that are already caught up.
         """
-        rows = self._conn.execute(
-            'SELECT s."signal_id", COALESCE(f."forwarded_upto", 0) AS upto'
-            ' FROM sigma_signals s'
-            ' LEFT JOIN sigma_forward f ON f."signal_id" = s."signal_id"'
-            ' WHERE s."signal_id" IS NOT NULL'
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                'SELECT s."signal_id", COALESCE(f."forwarded_upto", 0) AS upto'
+                ' FROM sigma_signals s'
+                ' LEFT JOIN sigma_forward f ON f."signal_id" = s."signal_id"'
+                ' WHERE s."signal_id" IS NOT NULL'
+            ).fetchall()
         return min((int(r["upto"]) for r in rows), default=0)
 
     def set_forwarded_upto(self, signal_id: int, time_ns: int) -> None:
-        self._conn.execute(
-            'INSERT INTO sigma_forward ("signal_id", "forwarded_upto")'
-            ' VALUES (?, ?) ON CONFLICT("signal_id") DO UPDATE SET'
-            ' "forwarded_upto"=excluded."forwarded_upto"',
-            (int(signal_id), int(time_ns)))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'INSERT INTO sigma_forward ("signal_id", "forwarded_upto")'
+                ' VALUES (?, ?) ON CONFLICT("signal_id") DO UPDATE SET'
+                ' "forwarded_upto"=excluded."forwarded_upto"',
+                (int(signal_id), int(time_ns)))
+            self._conn.commit()
 
     # --- published signals --------------------------------------------------
 
     def upsert(self, sig: SigmaSignal) -> None:
-        self._conn.execute(
-            'INSERT INTO sigma_signals ("master_mac", "port", "signal_id",'
-            ' "published_name", "published_unit", "machine_id", "published_at")'
-            ' VALUES (?, ?, ?, ?, ?, ?, ?)'
-            ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
-            ' "signal_id"=excluded."signal_id",'
-            ' "published_name"=excluded."published_name",'
-            ' "published_unit"=excluded."published_unit",'
-            ' "machine_id"=excluded."machine_id",'
-            ' "published_at"=excluded."published_at"',
-            (sig.master_mac, sig.port, int(sig.signal_id), sig.published_name,
-             sig.published_unit, int(sig.machine_id), sig.published_at))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'INSERT INTO sigma_signals ("master_mac", "port", "signal_id",'
+                ' "published_name", "published_unit", "machine_id", "published_at")'
+                ' VALUES (?, ?, ?, ?, ?, ?, ?)'
+                ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
+                ' "signal_id"=excluded."signal_id",'
+                ' "published_name"=excluded."published_name",'
+                ' "published_unit"=excluded."published_unit",'
+                ' "machine_id"=excluded."machine_id",'
+                ' "published_at"=excluded."published_at"',
+                (sig.master_mac, sig.port, int(sig.signal_id), sig.published_name,
+                 sig.published_unit, int(sig.machine_id), sig.published_at))
+            self._conn.commit()
 
     def save_draft(self, master_mac: str, port: str, *, type: str, name: str,
                    unit: str, iot_number: str, machine_id: int) -> None:
         """Store/replace an unpublished signal for a port. Refuses to touch a
         row that already carries a signal_id — a published signal is immutable."""
-        self._conn.execute(
-            'INSERT INTO sigma_signals ("master_mac", "port", "signal_id",'
-            ' "published_name", "published_unit", "machine_id", "published_at",'
-            ' "type", "iot_number")'
-            ' VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?)'
-            ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
-            ' "published_name"=excluded."published_name",'
-            ' "published_unit"=excluded."published_unit",'
-            ' "machine_id"=excluded."machine_id",'
-            ' "type"=excluded."type",'
-            ' "iot_number"=excluded."iot_number"'
-            ' WHERE "sigma_signals"."signal_id" IS NULL',
-            (master_mac, port, name, unit, int(machine_id), type, iot_number))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'INSERT INTO sigma_signals ("master_mac", "port", "signal_id",'
+                ' "published_name", "published_unit", "machine_id", "published_at",'
+                ' "type", "iot_number")'
+                ' VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?)'
+                ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
+                ' "published_name"=excluded."published_name",'
+                ' "published_unit"=excluded."published_unit",'
+                ' "machine_id"=excluded."machine_id",'
+                ' "type"=excluded."type",'
+                ' "iot_number"=excluded."iot_number"'
+                ' WHERE "sigma_signals"."signal_id" IS NULL',
+                (master_mac, port, name, unit, int(machine_id), type, iot_number))
+            self._conn.commit()
 
     def mark_published(self, master_mac: str, port: str, signal_id: int,
                        published_at: str) -> None:
-        self._conn.execute(
-            'UPDATE sigma_signals SET "signal_id"=?, "published_at"=?'
-            ' WHERE "master_mac"=? AND "port"=?',
-            (int(signal_id), published_at, master_mac, port))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                'UPDATE sigma_signals SET "signal_id"=?, "published_at"=?'
+                ' WHERE "master_mac"=? AND "port"=?',
+                (int(signal_id), published_at, master_mac, port))
+            self._conn.commit()
 
     def get(self, master_mac: str, port: str) -> SigmaSignal | None:
-        row = self._conn.execute(
-            'SELECT * FROM sigma_signals WHERE "master_mac"=? AND "port"=?',
-            (master_mac, port)).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                'SELECT * FROM sigma_signals WHERE "master_mac"=? AND "port"=?',
+                (master_mac, port)).fetchone()
         return self._row(row) if row else None
 
     def list_for(self, master_mac: str) -> list[SigmaSignal]:
-        rows = self._conn.execute(
-            'SELECT * FROM sigma_signals WHERE "master_mac"=? ORDER BY "port"',
-            (master_mac,)).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                'SELECT * FROM sigma_signals WHERE "master_mac"=? ORDER BY "port"',
+                (master_mac,)).fetchall()
         return [self._row(r) for r in rows]
 
     @staticmethod
