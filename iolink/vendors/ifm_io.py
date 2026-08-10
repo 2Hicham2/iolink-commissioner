@@ -76,16 +76,47 @@ class IfmIoDriver:
     def _get(self, ip, phys, pin, leaf):
         return self._req(ip, f"/io/port[{phys}]/{pin}/{leaf}/getdata")["data"]["value"]
 
+    # The five per-channel leaves a full read needs. Read together in one
+    # getdatamulti request rather than one round-trip each.
+    _LEAVES = ("digital_input", "invert", "debounce_time", "hold_time", "hold_level")
+
+    def _get_multi(self, ip: str, addrs) -> dict:
+        """Fetch many datapoints in ONE `getdatamulti` request → {addr: value}.
+        Only datapoints the device answered 200 for are returned; addresses it
+        omits (a physical port the module doesn't have) are simply absent, so a
+        caller can probe an over-range and read off which ports exist.
+
+        This replaces one HTTP round-trip per leaf (~80 for a full 16-channel
+        read, ~14 s on the wire, done every collect sweep) with a single request
+        the AL4042 answers in ~0.5 s — which also stops the collector saturating
+        the module's small HTTP server, the reason the config page read as
+        'unreachable'."""
+        res = self._req(ip, "/getdatamulti", data={"datatosend": list(addrs)})
+        data = res.get("data") or {}
+        return {a: item.get("data") for a, item in data.items()
+                if isinstance(item, dict) and item.get("code") == 200}
+
     def read_ports(self, ip: str) -> List[PortInfo]:
-        n = self._port_count(ip)
+        # One batch over every possible physical port; the device answers only
+        # the ports it actually has, so no separate (sequential) port count is
+        # needed on the hot read path — a port exists iff its input came back.
+        max_phys = _MAX_PORTS // 2
+        addrs = [f"/io/port[{phys}]/{pin}/{leaf}"
+                 for phys in range(1, max_phys + 1)
+                 for pin in self._PINS
+                 for leaf in self._LEAVES]
+        vals = self._get_multi(ip, addrs)
         out = []
-        for phys in range(1, n + 1):
+        for phys in range(1, max_phys + 1):
+            if f"/io/port[{phys}]/pin4/digital_input" not in vals:
+                continue                     # a port the module doesn't have
             for pin in self._PINS:
-                di = self._get(ip, phys, pin, "digital_input")
-                inv = self._get(ip, phys, pin, "invert")
-                deb = self._get(ip, phys, pin, "debounce_time")
-                ht = self._get(ip, phys, pin, "hold_time")
-                hl = self._get(ip, phys, pin, "hold_level")
+                base = f"/io/port[{phys}]/{pin}"
+                di = vals.get(f"{base}/digital_input", 0)
+                inv = vals.get(f"{base}/invert", 0)
+                deb = vals.get(f"{base}/debounce_time", 0)
+                ht = vals.get(f"{base}/hold_time", 0)
+                hl = vals.get(f"{base}/hold_level", 0)
                 out.append(PortInfo(
                     port=self._channel(phys, pin), phys_port=phys, pin=pin,
                     value="High" if int(di) == 1 else "Low",

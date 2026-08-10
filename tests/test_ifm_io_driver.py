@@ -31,28 +31,54 @@ def test_probe_counts_ports():
     d = IfmIoDriver(client=make_client(_base_handler))
     assert d.probe("192.168.1.250") == 8
 
+def _multi_handler(req, di_high=("port[1]/pin4",), debounce=3):
+    """Answer a getdatamulti batch (and fall back to _base_handler for the
+    port-count probes). digital_input is 1 for any address containing one of
+    di_high, else 0; debounce_time is `debounce`; other leaves 0."""
+    body = json.loads(req.read()); adr = body["adr"]
+    if adr == "/getdatamulti":
+        out = {}
+        for a in body["data"]["datatosend"]:
+            if a.endswith("/digital_input"):
+                v = 1 if any(h in a for h in di_high) else 0
+            elif a.endswith("/debounce_time"):
+                v = debounce
+            else:
+                v = 0
+            out[a] = {"code": 200, "data": v}
+        return httpx.Response(200, json={"code": 200, "adr": adr, "data": out})
+    return _base_handler(req)
+
+
 def test_read_ports_builds_16_channels_with_live_value():
-    def handler(req):
-        body = json.loads(req.read()); adr = body["adr"]
-        if "digital_input/getdata" in adr:
-            val = 1 if "port[1]/pin4" in adr else 0
-            return httpx.Response(200, json={"code": 200, "data": {"value": val}})
-        if adr.endswith("/invert/getdata"):
-            return httpx.Response(200, json={"code": 200, "data": {"value": 0}})
-        if adr.endswith("/debounce_time/getdata"):
-            return httpx.Response(200, json={"code": 200, "data": {"value": 3}})
-        if adr.endswith("/hold_time/getdata"):
-            return httpx.Response(200, json={"code": 200, "data": {"value": 0}})
-        if adr.endswith("/hold_level/getdata"):
-            return httpx.Response(200, json={"code": 200, "data": {"value": 0}})
-        return _base_handler(req)
-    d = IfmIoDriver(client=make_client(handler))
+    d = IfmIoDriver(client=make_client(_multi_handler))
     ports = d.read_ports("192.168.1.250")
     assert [p.port for p in ports] == list(range(1, 17))
     assert ports[0].pin == "pin4" and ports[0].phys_port == 1
     assert ports[0].value == "High"
     assert ports[1].pin == "pin2" and ports[1].value == "Low"
     assert ports[0].debounce_ms == 3
+
+
+def test_read_ports_uses_a_single_getdatamulti_batch():
+    """The full channel read must be ONE getdatamulti request, not ~80 sequential
+    getdata calls — that is what makes a read ~20 ms instead of ~14 s and stops
+    the module being saturated (and its config page timing out)."""
+    multi = {"n": 0}
+
+    def handler(req):
+        body = json.loads(req.read())
+        if body["adr"] == "/getdatamulti":
+            multi["n"] += 1
+        return _multi_handler(req, di_high=("port[2]/pin4",), debounce=5)
+
+    d = IfmIoDriver(client=make_client(handler))
+    ports = d.read_ports("192.168.1.250")
+    assert multi["n"] == 1                              # ONE batch, not 80 calls
+    ch3 = next(p for p in ports if p.port == 3)        # port2/pin4
+    assert ch3.value == "High" and ch3.phys_port == 2 and ch3.pin == "pin4"
+    assert next(p for p in ports if p.port == 1).value == "Low"
+    assert ch3.debounce_ms == 5
 
 def test_write_channel_invert_sets_correct_path():
     seen = []

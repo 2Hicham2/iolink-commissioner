@@ -18,14 +18,32 @@ from iolink.discovery.enip import list_identity
 from iolink.discovery.sweep import sweep_http, sweep_opcua
 from iolink.vendors.ifm_io import IfmIoDriver
 from iolink.vendors.opcua import OpcUaDriver
+from iolink.vendors.registry import get_driver
 
 NIC = os.environ["IOLINK_NIC_IP"]
 SUBNET = "192.168.1.0/24"
+
+# Reuse one driver instance per (name, ip). The AutoDriver caches a device's
+# `gettree` profile on the instance, so without this every read (and every
+# collect sweep) re-fetched the tree — ~3 s of device work each time — on a
+# fresh instance. Live values are never cached, only the device's static shape.
+_driver_cache: dict = {}
+
+
+def cached_driver(name, ip=None):
+    key = (name, ip)
+    d = _driver_cache.get(key)
+    if d is None:
+        d = get_driver(name, ip=ip)
+        _driver_cache[key] = d
+    return d
+
 
 app = create_app(
     DcpDriver(NIC),
     db_path=os.path.join(ROOT, "iolink_local.db"),
     edge_subnet=SUBNET,
+    driver_lookup=cached_driver,
     extra_scans=[
         # EtherNet/IP List Identity broadcast (true EtherNet/IP devices)
         lambda: [d["ip"] for d in list_identity(NIC)],

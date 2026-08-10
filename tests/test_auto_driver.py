@@ -79,12 +79,17 @@ def _fake_request_remote():
         adr = adr.lstrip("/")
         if adr == "gettree":
             return tree
-        if adr.endswith("/digital_input/getdata"):
-            if path_exists_in_tree(adr):
-                return {"data": {"value": True}}
-        if adr.endswith("/invert/getdata"):
-            if path_exists_in_tree(adr):
-                return {"data": {"value": 0}}
+        if adr == "getdatamulti":
+            # The real device answers a batch: present datapoints come back with
+            # code 200; addresses it doesn't have (an absent pin) are omitted.
+            out = {}
+            for a in (data or {}).get("datatosend", []):
+                p = a.lstrip("/")
+                if path_exists_in_tree(p):
+                    leaf = p.rsplit("/", 1)[1]
+                    out[a] = {"code": 200,
+                              "data": True if leaf == "digital_input" else 0}
+            return {"code": 200, "data": out}
         raise KeyError(adr)
     return req
 
@@ -95,26 +100,46 @@ def test_read_ports_remote_io_channels():
     assert len(ports) == 3
     assert {p.pin for p in ports} <= {"pin4", "pin2"}
 
+def test_read_ports_remote_io_uses_one_getdatamulti_batch():
+    """The whole remote-IO read must be ONE getdatamulti request, not ~80
+    sequential getdata calls — otherwise a full read is ~14 s and saturates the
+    module's HTTP server, timing out its config page."""
+    calls = {"multi": 0}
+    inner = _fake_request_remote()
+
+    def req(ip, adr, data=None, **kw):
+        if adr.lstrip("/") == "getdatamulti":
+            calls["multi"] += 1
+        return inner(ip, adr, data=data, **kw)
+
+    d = AutoDriver(ip="1.2.3.4", request=req)
+    ports = d.read_ports("1.2.3.4")
+    assert calls["multi"] == 1                      # one batch, not per-leaf
+    assert len(ports) == 3
+
 def _fake_request_remote_realerr():
     tree = _tree("tree_al4042.json")
     def req(ip, adr, data=None, **kw):
         adr = adr.lstrip("/")
         if adr == "gettree":
             return tree
-        if adr.endswith("/digital_input/getdata"):
-            # real device: absent pin path -> non-200 code -> DriverError("iot_404")
-            if "port[2]/pin2" in adr:
-                raise DriverError("iot_404")
-            return {"data": {"value": True}}
-        if adr.endswith("/invert/getdata"):
-            return {"data": {"value": 0}}
+        if adr == "getdatamulti":
+            # A real device simply omits an absent pin from the batch (no error).
+            out = {}
+            for a in (data or {}).get("datatosend", []):
+                if "port[2]/pin2" in a:
+                    continue                        # absent pin -> omitted
+                leaf = a.rsplit("/", 1)[1]
+                out[a] = {"code": 200,
+                          "data": True if leaf == "digital_input" else 0}
+            return {"code": 200, "data": out}
         raise DriverError("iot_404")
     return req
 
-def test_read_ports_remote_io_skips_absent_pin_via_drivererror():
+def test_read_ports_remote_io_skips_absent_pin_omitted_from_batch():
     d = AutoDriver(ip="1.2.3.4", request=_fake_request_remote_realerr())
     ports = d.read_ports("1.2.3.4")
-    # port[1] pin4+pin2, port[2] pin4 only (pin2 -> DriverError skip) = 3 channels
+    # port[1] pin4+pin2, port[2] pin4 only (pin2 omitted from batch) = 3 channels
     assert len(ports) == 3
 
 def test_get_propagates_unreachable_drivererror():

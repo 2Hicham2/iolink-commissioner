@@ -134,20 +134,40 @@ class AutoDriver:
                                 value=value))
         return out
 
+    _RIO_LEAVES = ("digital_input", "invert", "debounce_time", "hold_time", "hold_level")
+
+    def _get_multi(self, ip, addrs) -> dict:
+        """One IoT-Core `getdatamulti` request → {addr: value}. Only datapoints
+        the device answered 200 for are returned; addresses it omits (a pin the
+        module doesn't have) are simply absent. This replaces one HTTP round-trip
+        per leaf (~80 for a full 16-channel read, ~14 s, done every collect
+        sweep) with a single request the module answers in ~0.3 s — which also
+        stops the collector saturating its HTTP server (the reason the config
+        page read as 'unreachable')."""
+        res = self._req(ip, "getdatamulti", data={"datatosend": list(addrs)})
+        data = res.get("data") or {}
+        return {a: item.get("data") for a, item in data.items()
+                if isinstance(item, dict) and item.get("code") == 200}
+
     def _read_remote_io(self, ip, prof):
+        addrs = [f"/io/port[{phys}]/{pin}/{leaf}"
+                 for phys in range(1, prof.port_count + 1)
+                 for pin in ("pin4", "pin2")
+                 for leaf in self._RIO_LEAVES]
+        vals = self._get_multi(ip, addrs)
         out = []
         ch = 0
         for phys in range(1, prof.port_count + 1):
             for pin in ("pin4", "pin2"):
-                base = f"io/port[{phys}]/{pin}"
-                val = self._get(ip, f"{base}/digital_input")
+                base = f"/io/port[{phys}]/{pin}"
+                val = vals.get(f"{base}/digital_input")
                 if val is None:
                     continue                       # this pin not present on this port
                 ch += 1
-                inv = self._get(ip, f"{base}/invert")
-                deb = self._get(ip, f"{base}/debounce_time")
-                ht = self._get(ip, f"{base}/hold_time")
-                hl = self._get(ip, f"{base}/hold_level")
+                inv = vals.get(f"{base}/invert")
+                deb = vals.get(f"{base}/debounce_time")
+                ht = vals.get(f"{base}/hold_time")
+                hl = vals.get(f"{base}/hold_level")
                 out.append(PortInfo(
                     port=ch, phys_port=phys, pin=pin,
                     value="High" if val in (True, 1, "1", "High") else "Low",
