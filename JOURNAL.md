@@ -21,6 +21,15 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-10 (am) — Factory run: InfluxDB restart + SigmaRegistry concurrency fix; SIGMA delivery confirmed
+
+Hicham ran the **real** app on the factory floor (`serve_local.py` / launch name `iolink-live`, port 8080; NIC 192.168.1.249 on the .1 segment). Discovery found real hardware: ifm **AL1590** master (192.168.1.12) + ifm **AL4042** Remote I/O (192.168.1.102, online). Latest built UI is in `served/`. NOT pushed.
+
+- **InfluxDB was down** → started it. Gotcha: two installs — WinGet `influxd` **v2.7.12** refused the data (migration `create authorizationhashedindexv1 bucket` from a newer version); the data is owned by **`C:\Program Files\InfluxData\influxd.exe` v2.9.1**. Start **that** one. Now `pass — ready for queries and writes`. App link verified: token authenticates, bucket `sigmatest` present (`secrets/influx.json` → localhost:8086, org `sigma_org`).
+- **Bug fixed — `sqlite3.InterfaceError` in telemetry (`last_error="InterfaceError"`):** `SigmaRegistry` had `check_same_thread=False` but **no lock** (missed when the other registries got locks earlier). The collect + forward threads share one connection → concurrent cursors throw. Consequence: stuttered forwarding and **duplicate values in SIGMA** (set_forwarded_upto failing after a successful send → re-send). Fix: `threading.RLock` + serialise every method (commit `7417a64`, `513` backend tests, +concurrency regression test). After app restart, `last_error` cleared to `""` and the backlog drains cleanly.
+- **Does the signal reach SIGMA? YES — confirmed on the SIGMA side.** Signals 65–69 (`TEST telemetry…`, `STRESS-TEST-*`) exist and hold values; backlog draining = watermarks advancing = SIGMA accepting. **Caveats:** (a) what's flowing now is the **buffered backlog** (InfluxDB data timestamped Aug 4), not live readings, because the **collector can't reach the live masters** — `read_ports` on AL1590/AL4042 returns `unreachable_connecttimeout` (network/device reachability, separate issue to chase); (b) pre-fix **duplicates** exist in SIGMA (≈7× per timestamp on signal 65) from the InterfaceError re-sends — no new dupes now that it's fixed.
+- **Pending:** why the masters time out on `read_ports` from the app (discovery sees them, port reads don't) — likely IoT-Core HTTP path/port/firewall on the factory net. Chase next to get **live** telemetry (not just backlog) into SIGMA.
+
 ### 2026-08-08 (pm-7) — One "Enregistrer" for the whole port (device + SIGMA)
 
 Follow-on to pm-6. Hicham: "I want just one button for both parts." A port still had the device-config save (top) AND the SIGMA "Enregistrer le signal" — two buttons both reading "Enregistrer", looking like duplicates. Collapsed to a **single bottom "Enregistrer"** that commits the whole port in one click: the device write (pin modes, name, unit) + the SIGMA signal draft + the IO-Link event alarms (or a DI alarm). Commit `54cee9b`, NOT pushed. **72 frontend tests pass**, rebuilt to `served/`, verified live on X02 (one click → device + signal + event-alarm calls together, no SIGMA writes).
