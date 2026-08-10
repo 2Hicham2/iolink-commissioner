@@ -58,27 +58,39 @@ describe("Signal SIGMA block", () => {
     expect(screen.getAllByPlaceholderText("Rechercher une machine…")).toHaveLength(1);
   });
 
-  it("saving the signal also saves the event alarm on the SAME machine", async () => {
-    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+  it("the single Enregistrer saves the device, the signal AND the event alarm", async () => {
+    const onSave = vi.fn(async () => ({ ok: true }));
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={onSave} />);
     fireEvent.change(await screen.findByPlaceholderText("Rechercher une machine…"),
       { target: { value: "PET-01 — Pétrin L1" } });
     fireEvent.click(screen.getByLabelText(/Transférer les événements IO-Link/));
-    fireEvent.click(screen.getByRole("button", { name: /Enregistrer le signal/ }));
+    // One button, at the bottom — not "Enregistrer le signal", not "les alarmes".
+    fireEvent.click(screen.getByRole("button", { name: /^Enregistrer$/ }));
     await waitFor(() => expect(api.saveEventAlarm).toHaveBeenCalled());
-    expect(api.saveSignalDraft).toHaveBeenCalled();          // one save does both
+    expect(onSave).toHaveBeenCalled();                       // device written
+    expect(api.saveSignalDraft).toHaveBeenCalled();          // signal saved
     const [, , sig] = api.saveSignalDraft.mock.calls[0];
     const [, , evt] = api.saveEventAlarm.mock.calls[0];
     expect(sig.machineId).toBe(40);
     expect(evt).toMatchObject({ machineId: 40, type: "maintenance", enabled: true });
   });
 
-  it("saving the signal with forwarding OFF clears any event alarm", async () => {
-    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+  it("the single Enregistrer with forwarding OFF clears any event alarm", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn(async () => ({ ok: true }))} />);
     fireEvent.change(await screen.findByPlaceholderText("Rechercher une machine…"),
       { target: { value: "PET-01 — Pétrin L1" } });
-    fireEvent.click(screen.getByRole("button", { name: /Enregistrer le signal/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Enregistrer$/ }));
     await waitFor(() => expect(api.deleteEventAlarm).toHaveBeenCalled());
     expect(api.saveEventAlarm).not.toHaveBeenCalled();
+  });
+
+  it("keeps a SEPARATE irreversible publish button on an IO-Link port", async () => {
+    render(<PortConfigPanel port={ioLinkPort} caps={caps} mac="aa" onSave={vi.fn(async () => ({ ok: true }))} />);
+    await screen.findByText("Signal SIGMA");
+    // One plain save + the distinct publish; the old per-section buttons are gone.
+    expect(screen.getByRole("button", { name: /^Enregistrer$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Créer le signal SIGMA/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Enregistrer le signal/ })).toBeNull();
   });
 
   it("shows the decoded event catalogue for an IO-Link port", async () => {
@@ -194,13 +206,14 @@ describe("Signal SIGMA block", () => {
 
   it("saves an alarm with its message, severity, type and machine", async () => {
     const diPort = { port: 3, mode: "DI", connected_device: null, name: "", pin2: "DI" };
-    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn()} />);
+    render(<PortConfigPanel port={diPort} caps={caps} mac="aa" onSave={vi.fn(async () => ({ ok: true }))} />);
     fireEvent.click(await screen.findByRole("button", { name: /Alarme \(SIGMA\)/ }));
     fireEvent.change(await screen.findByLabelText("Message"),
       { target: { value: "Niveau trop haut" } });
     fireEvent.change(screen.getByPlaceholderText("Rechercher une machine…"),
       { target: { value: "PET-01 — Pétrin L1" } });
-    fireEvent.click(screen.getByRole("button", { name: /Enregistrer l'alarme/ }));
+    // The unified bottom save persists the alarm (no separate alarm button now).
+    fireEvent.click(screen.getByRole("button", { name: /^Enregistrer$/ }));
     await waitFor(() => expect(api.saveAlarm).toHaveBeenCalled());
     const [mac, port, body] = api.saveAlarm.mock.calls[0];
     expect(mac).toBe("aa");

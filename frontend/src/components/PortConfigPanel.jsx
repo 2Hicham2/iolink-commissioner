@@ -68,7 +68,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const [evtEnabled, setEvtEnabled] = useState(false);
   const [evtType, setEvtType] = useState(ALARM_TYPES[0].value);
   const [evtCatalogue, setEvtCatalogue] = useState([]);
-  const [evtBusy, setEvtBusy] = useState(false);
   const [evtSaved, setEvtSaved] = useState(false);
   const [evtError, setEvtError] = useState("");
 
@@ -233,13 +232,29 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   const locked = !caps.can_write_mode;
   const iqLocked = locked || isIoLink;
 
-  async function save() {
+  // Write the physical port config to the master (pin modes, name, unit label).
+  // Store what the IODD says when it says anything, so the saved label can never
+  // disagree with the value on screen.
+  async function writeDevice() {
+    await onSave(port.port, { name, unit: ioddUnit || unit, mode: cq,
+                              pin2: isIoLink ? IOLINK : iq });
+  }
+
+  // ONE save for the whole port: the device config AND its SIGMA config
+  // (signal + event alarms, or a DI alarm). Publishing a signal stays a separate,
+  // deliberate button because it is irreversible. A device-write failure does not
+  // abort the SIGMA save — the two are independent and each reports its own error.
+  async function saveAll() {
     setBusy(true);
+    setSigError(""); setEvtError(""); setAlarmError("");
     try {
-      // Store what the IODD says when it says anything, so the saved label can
-      // never disagree with the value on screen.
-      await onSave(port.port, { name, unit: ioddUnit || unit, mode: cq,
-                                pin2: isIoLink ? IOLINK : iq });
+      try { await writeDevice(); } catch { /* device error surfaces via onSave */ }
+      if (showSignal && !published) {
+        if (isDigital && diMode === "alarm") await saveAlarm();
+        else await saveSignal();          // signal draft + event alarms
+      } else if (isIoLink && published) {
+        await persistEventAlarm();         // signal locked; events can still change
+      }
     } finally {
       setBusy(false);
     }
@@ -325,19 +340,14 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
     } finally { setSigBusy(false); }
   }
 
-  // On a published (locked) port the signal buttons are gone, so events get
-  // their own small save — the machine is already fixed by the published signal.
-  async function saveEventOnly() {
-    setEvtBusy(true); setEvtSaved(false);
-    try { await persistEventAlarm(); } finally { setEvtBusy(false); }
-  }
-
   async function publishSignal() {
     if (!window.confirm(
       "Créer ce signal dans SIGMA ?\n\nCette action est définitive : " +
       "un signal SIGMA ne peut être ni renommé ni supprimé.")) return;
     setSigBusy(true); setSigError(""); setEvtSaved(false);
     try {
+      // Publishing commits the whole port, so write the device first too.
+      try { await writeDevice(); } catch { /* device error surfaces via onSave */ }
       const body = { type: sigType, name, iotNumber,
                      machineId: Number(machineId), unit: signalUnit };
       const saved = await api.saveSignalDraft(mac, port.port, body);
@@ -350,6 +360,9 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
   }
 
   async function saveAlarm() {
+    if (!machineId || !alarmMessage.trim()) {
+      setAlarmError("Choisir une machine et saisir un message."); return;
+    }
     setAlarmBusy(true); setAlarmError(""); setAlarmSaved(false);
     try {
       const body = { machineId: Number(machineId), message: alarmMessage.trim(),
@@ -471,7 +484,7 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
         <span>Nom du port</span>
         <input type="text" value={name} onChange={(e) => setName(e.target.value)}
           placeholder="ex. Température convoyeur"
-          onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
+          onKeyDown={(e) => { if (e.key === "Enter") saveAll(); }} />
       </label>
 
       {isIoLink && (
@@ -505,10 +518,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
       )}
 
       <div className="pin-power-note">Pin 1 (L+) et Pin 3 (L−) = alimentation, non configurables.</div>
-
-      <button className="btn-primary port-save" onClick={save} disabled={busy}>
-        <Save size={16} /> {busy ? "Écriture…" : "Enregistrer"}
-      </button>
 
       {isIoLink && (
         <div className="field">
@@ -619,12 +628,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                 <span>Port <strong>{`X${String(port.port).padStart(2, "0")}`}</strong></span>
               </div>
 
-              <div className="signal-actions">
-                <button type="button" className="btn-primary" onClick={saveAlarm}
-                  disabled={alarmBusy || !machineId || !alarmMessage.trim() || machines.length === 0}>
-                  <Bell size={14} /> Enregistrer l'alarme
-                </button>
-              </div>
               {alarmOpenId != null && (
                 <p className="field-status ok">Alarme active #{alarmOpenId} dans SIGMA.</p>
               )}
@@ -642,12 +645,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
               {isIoLink && (
                 <>
                   {eventControls()}
-                  <div className="signal-actions">
-                    <button type="button" className="btn-primary" onClick={saveEventOnly}
-                      disabled={evtBusy || (evtEnabled && !machineId)}>
-                      <Bell size={14} /> Enregistrer les alarmes
-                    </button>
-                  </div>
                   {evtSaved && <p className="field-status ok">Alarmes événements enregistrées.</p>}
                   {evtError && <p className="field-status danger">{evtError}</p>}
                 </>
@@ -694,15 +691,6 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
                 <span>Unité <strong>{signalUnit || "—"}</strong></span>
               </div>
 
-              <div className="signal-actions">
-                <button type="button" className="btn-ghost" onClick={saveSignal} disabled={sigBusy}>
-                  <Save size={14} /> Enregistrer le signal
-                </button>
-                <button type="button" className="btn-primary" onClick={publishSignal}
-                  disabled={sigBusy || !machineId || !sigType || machines.length === 0}>
-                  <UploadCloud size={14} /> Créer le signal SIGMA
-                </button>
-              </div>
               {isIoLink && evtEnabled && (
                 <p className="field-note">Les alarmes d'événements utilisent la machine ci-dessus et sont enregistrées avec le signal.</p>
               )}
@@ -735,6 +723,20 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
           </ul>
         </div>
       )}
+
+      {/* ONE save for the whole port — device config + SIGMA signal/alarms.
+          Publishing a signal stays a separate, irreversible button. */}
+      <div className="port-actions">
+        <button className="btn-primary port-save" onClick={saveAll} disabled={busy}>
+          <Save size={16} /> {busy ? "Enregistrement…" : "Enregistrer"}
+        </button>
+        {showSignal && !published && !(isDigital && diMode === "alarm") && (
+          <button type="button" className="btn-ghost" onClick={publishSignal}
+            disabled={sigBusy || !machineId || !sigType || machines.length === 0}>
+            <UploadCloud size={16} /> Créer le signal SIGMA
+          </button>
+        )}
+      </div>
     </div>
   );
 }

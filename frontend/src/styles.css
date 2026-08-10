@@ -310,6 +310,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .field-unit select { width: 140px; }
 .field-note { font-size: 11px; color: var(--muted); margin: -6px 0 16px; line-height: 1.5; }
 .port-save { margin-top: 2px; }
+/* The one unified save + the separate irreversible publish, side by side, with a
+   divider above so it reads as the port's final commit action. */
+.port-actions { display: flex; gap: 8px; margin-top: 18px; padding-top: 16px;
+  border-top: 1px solid var(--line, #e6edf2); }
+.port-actions button { flex: 1; }
 .port-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); padding: 56px 16px; text-align: center; min-height: 220px; }
 .port-empty svg { color: var(--accent); }
 .port-empty p { max-width: 280px; margin: 0; line-height: 1.6; }
