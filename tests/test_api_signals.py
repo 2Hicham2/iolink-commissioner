@@ -128,3 +128,41 @@ def test_saving_a_draft_on_a_published_port_is_refused(tmp_path, monkeypatch):
     client.post("/api/masters/aa/ports/2/signal/publish")
     assert client.post("/api/masters/aa/ports/2/signal",
                        json=_draft_body()).status_code == 409
+
+
+# --- channel (remote-IO) signals key as CHxx, matching the collector ---------
+
+def _add_master(tmp_path, mac, kind):
+    from iolink.inventory import Inventory
+    from iolink.models import Master
+    Inventory(str(tmp_path / "t.db")).upsert(
+        Master(mac=mac, classification="confirmed_master", driver="auto",
+               ip="10.0.0.9", port_count=8, kind=kind))
+
+
+def test_a_remote_io_channel_signal_keys_as_CHxx(tmp_path, monkeypatch):
+    """A module channel must key the SAME way the collector reads it (CH03), not
+    the master form (X03) — otherwise a published channel signal never matches a
+    collected point and nothing forwards."""
+    app = _app(tmp_path, monkeypatch)
+    _add_master(tmp_path, "mod", "remote_io")
+    client = TestClient(app)
+    r = client.post("/api/masters/mod/ports/3/signal", json=_draft_body())
+    assert r.status_code == 200
+    from iolink.gateway.registry import SigmaRegistry
+    reg = SigmaRegistry(str(tmp_path / "t.db"))
+    assert reg.get("mod", "CH03") is not None      # keyed like the collector
+    assert reg.get("mod", "X03") is None           # not the master form
+    # and it reads back through the same endpoint
+    assert client.get("/api/masters/mod/ports/3/signal").json()["machineId"] == 40
+
+
+def test_a_master_port_signal_still_keys_as_Xxx(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    _add_master(tmp_path, "mst", "iolink_master")
+    client = TestClient(app)
+    client.post("/api/masters/mst/ports/2/signal", json=_draft_body())
+    from iolink.gateway.registry import SigmaRegistry
+    reg = SigmaRegistry(str(tmp_path / "t.db"))
+    assert reg.get("mst", "X02") is not None
+    assert reg.get("mst", "CH02") is None

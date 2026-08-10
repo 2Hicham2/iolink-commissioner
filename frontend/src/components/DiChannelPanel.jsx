@@ -1,5 +1,8 @@
 import { useState, useEffect } from "react";
-import { MousePointerClick, Save, CircleCheck, Circle } from "lucide-react";
+import { MousePointerClick, Save, CircleCheck, Circle,
+         Radio as Broadcast, UploadCloud } from "lucide-react";
+import { DIGITAL_SIGNAL_TYPES } from "../constants.js";
+import { api } from "../api.js";
 
 // Pure helper (unit-tested) — builds the /api/masters/{mac}/ports/{channel} body
 // for a remote-IO digital-input channel.
@@ -15,7 +18,9 @@ export function buildChannelPayload({ name, invert, debounce, holdTime, holdLeve
   };
 }
 
-export default function DiChannelPanel({ port, onSave }) {
+const CUSTOM_TYPE = "__custom__";
+
+export default function DiChannelPanel({ port, mac, onSave }) {
   const [name, setName] = useState(port?.name || "");
   const [invert, setInvert] = useState(!!port?.invert);
   const [debounce, setDebounce] = useState(port?.debounce_ms ?? 0);
@@ -23,13 +28,57 @@ export default function DiChannelPanel({ port, onSave }) {
   const [holdLevel, setHoldLevel] = useState(port?.hold_level || "low");
   const [busy, setBusy] = useState(false);
 
+  // A channel becomes a SIGMA signal exactly like a master DI port: a digital
+  // type (Comptage) + a machine + an optional unit. Its High/Low is sent as 1/0.
+  const [machines, setMachines] = useState([]);
+  const [sigType, setSigType] = useState(DIGITAL_SIGNAL_TYPES[0].value);
+  const [countUnit, setCountUnit] = useState("");
+  const [iotNumber, setIotNumber] = useState("");
+  const [machineId, setMachineId] = useState("");
+  const [machineText, setMachineText] = useState("");
+  const [machineOpen, setMachineOpen] = useState(false);
+  const [signalId, setSignalId] = useState(null);
+  const [sigError, setSigError] = useState("");
+
+  const designation = port ? `CH${String(port.port).padStart(2, "0")}` : "";
+
   useEffect(() => {
     setName(port?.name || "");
     setInvert(!!port?.invert);
     setDebounce(port?.debounce_ms ?? 0);
     setHoldTime(port?.hold_time_ms ?? 0);
     setHoldLevel(port?.hold_level || "low");
+    setSigType(DIGITAL_SIGNAL_TYPES[0].value);
+    setCountUnit(""); setMachineId(""); setMachineText(""); setMachineOpen(false);
+    setSignalId(null); setSigError("");
+    setIotNumber(mac && port ? `IOT-${mac}-${designation}` : "");
   }, [port]);
+
+  // Machine list + any stored signal for this channel, on each new channel.
+  useEffect(() => {
+    let cancelled = false;
+    if (!port || !mac) return;
+    (async () => {
+      const ms = await api.sigmaMachines();
+      if (cancelled) return;
+      const list = ms.ok && Array.isArray(ms.body) ? ms.body : [];
+      setMachines(list);
+      const sr = await api.getSignal(mac, port.port);
+      if (cancelled) return;
+      const sig = sr.ok ? sr.body : null;
+      if (sig) {
+        if (sig.type) setSigType(sig.type);
+        const ddef = DIGITAL_SIGNAL_TYPES.find((t) => t.value === sig.type);
+        if (ddef?.editable && sig.unit) setCountUnit(sig.unit);
+        setIotNumber(sig.iotNumber || `IOT-${mac}-${designation}`);
+        setMachineId(sig.machineId ?? "");
+        const m = list.find((x) => x.id === sig.machineId);
+        setMachineText(m ? m.label : "");
+        setSignalId(sig.signalId ?? null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [mac, port?.port]);
 
   if (!port) return (
     <div className="port-empty">
@@ -38,16 +87,64 @@ export default function DiChannelPanel({ port, onSave }) {
     </div>
   );
 
-  async function save() {
-    setBusy(true);
-    try {
-      await onSave(port.port, buildChannelPayload({ name, invert, debounce, holdTime, holdLevel }));
-    } finally {
-      setBusy(false);
-    }
+  const isHigh = port.value === "High";
+  const digitalDef = DIGITAL_SIGNAL_TYPES.find((t) => t.value === sigType);
+  const isCustom = sigType && !digitalDef;
+  const unitDefault = digitalDef?.unit || "bool";
+  const unitEditable = !!digitalDef?.editable || isCustom;
+  const signalUnit = unitEditable ? (countUnit.trim() || unitDefault) : unitDefault;
+  const published = signalId != null;
+  const isPresetType = DIGITAL_SIGNAL_TYPES.some((t) => t.value === sigType);
+
+  function onMachineText(v) {
+    setMachineText(v);
+    const m = machines.find((x) => x.label === v || x.code === v);
+    setMachineId(m ? m.id : "");
+  }
+  function selectMachine(m) {
+    setMachineText(m.label); setMachineId(m.id); setMachineOpen(false);
+  }
+  const _q = machineText.trim().toLowerCase();
+  const _chosen = machines.find((m) => m.id === machineId);
+  const machineMatches = (!_q || (_chosen && machineText === _chosen.label))
+    ? machines
+    : machines.filter((m) => `${m.code} ${m.label}`.toLowerCase().includes(_q));
+
+  const channelBody = () =>
+    buildChannelPayload({ name, invert, debounce, holdTime, holdLevel });
+
+  // Persist the SIGMA signal draft for this channel. A physical-only save (no
+  // machine chosen) is fine — it just skips the signal.
+  async function persistSignalDraft() {
+    if (!mac || !machineId) return true;
+    const r = await api.saveSignalDraft(mac, port.port, {
+      type: sigType, name, iotNumber, machineId: Number(machineId), unit: signalUnit });
+    if (!r.ok) { setSigError(r.body?.detail || "erreur"); return false; }
+    return true;
   }
 
-  const isHigh = port.value === "High";
+  // ONE save: the channel's device settings AND its SIGMA signal draft.
+  async function saveAll() {
+    setBusy(true); setSigError("");
+    try {
+      await onSave(port.port, channelBody());
+      await persistSignalDraft();
+    } finally { setBusy(false); }
+  }
+
+  async function publish() {
+    if (!window.confirm(
+      "Créer ce signal dans SIGMA ?\n\nCette action est définitive : " +
+      "un signal SIGMA ne peut être ni renommé ni supprimé.")) return;
+    setBusy(true); setSigError("");
+    try {
+      await onSave(port.port, channelBody());
+      if (!(await persistSignalDraft())) return;
+      const r = await api.publishSignal(mac, port.port);
+      if (!r.ok) setSigError(r.body?.detail || "échec de publication");
+      else setSignalId(r.body?.signalId ?? null);
+    } finally { setBusy(false); }
+  }
 
   return (
     <div className="port-panel">
@@ -67,7 +164,7 @@ export default function DiChannelPanel({ port, onSave }) {
         <span>Nom du canal</span>
         <input type="text" value={name} onChange={(e) => setName(e.target.value)}
           placeholder="ex. Capteur de garde"
-          onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
+          onKeyDown={(e) => { if (e.key === "Enter") saveAll(); }} />
       </label>
 
       <label className="field field-check">
@@ -96,9 +193,86 @@ export default function DiChannelPanel({ port, onSave }) {
         </select>
       </label>
 
-      <button className="btn-primary port-save" onClick={save} disabled={busy}>
-        <Save size={16} /> {busy ? "Écriture…" : "Enregistrer"}
-      </button>
+      {/* Send this channel to SIGMA — same block as a master DI port, keyed as
+          CHxx. Its High/Low becomes a 1/0 telemetry value on the machine. */}
+      <div className="field signal-sigma">
+        <span><Broadcast size={14} /> Signal SIGMA</span>
+        {published ? (
+          <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
+        ) : (
+          <>
+            <label className="field">
+              <span>Type</span>
+              <select value={isPresetType ? sigType : CUSTOM_TYPE}
+                onChange={(e) => setSigType(e.target.value === CUSTOM_TYPE ? "" : e.target.value)}>
+                {DIGITAL_SIGNAL_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                <option value={CUSTOM_TYPE}>Type personnalisé…</option>
+              </select>
+              {!isPresetType && (
+                <input type="text" className="type-custom" value={sigType} autoFocus
+                  placeholder="Saisir un type" onChange={(e) => setSigType(e.target.value)} />
+              )}
+            </label>
+
+            {unitEditable && (
+              <label className="field">
+                <span>Unité (optionnel)</span>
+                <input type="text" value={countUnit} className="count-unit"
+                  placeholder={`ex. pcs, coups, cycles — défaut : ${unitDefault}`}
+                  onChange={(e) => setCountUnit(e.target.value)} />
+              </label>
+            )}
+
+            <label className="field">
+              <span>id IoT</span>
+              <input type="text" value={iotNumber}
+                onChange={(e) => setIotNumber(e.target.value)} />
+            </label>
+
+            <div className="field">
+              <span>Machine</span>
+              <div className="machine-combo">
+                <input type="text" value={machineText} className="signal-machine"
+                  placeholder="Rechercher une machine…"
+                  onChange={(e) => { onMachineText(e.target.value); setMachineOpen(true); }}
+                  onFocus={() => setMachineOpen(true)}
+                  onBlur={() => setTimeout(() => setMachineOpen(false), 120)} />
+                {machineOpen && machineMatches.length > 0 && (
+                  <ul className="machine-list">
+                    {machineMatches.map((m) => (
+                      <li key={m.id} className={m.id === machineId ? "active" : ""}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => selectMachine(m)}>{m.label}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+
+            <div className="signal-readonly">
+              <span>Canal <strong>{designation}</strong></span>
+              <span>Unité <strong>{signalUnit || "—"}</strong></span>
+            </div>
+
+            {machines.length === 0 && (
+              <p className="field-note">SIGMA non connecté — brouillon enregistré localement.</p>
+            )}
+            {sigError && <p className="field-status danger">{sigError}</p>}
+          </>
+        )}
+      </div>
+
+      <div className="port-actions">
+        <button className="btn-primary port-save" onClick={saveAll} disabled={busy}>
+          <Save size={16} /> {busy ? "Enregistrement…" : "Enregistrer"}
+        </button>
+        {!published && (
+          <button type="button" className="btn-ghost" onClick={publish}
+            disabled={busy || !machineId || !sigType || machines.length === 0}>
+            <UploadCloud size={16} /> Créer le signal SIGMA
+          </button>
+        )}
+      </div>
     </div>
   );
 }

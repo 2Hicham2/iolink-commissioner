@@ -152,8 +152,13 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     def _sigma_client():
         return sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None
 
-    def _designation(port: int) -> str:
-        return f"X{port:02d}"
+    def _designation(mac: str, port: int) -> str:
+        # Must match how the collector labels the point it writes, or a published
+        # signal/alarm never lines up with its readings: CHxx for a remote-IO
+        # channel, Xxx for an M12 port. The kind comes from the inventory.
+        from iolink.gateway.collector import designation
+        m = inv.get(mac)
+        return designation(m.kind if m else "", port)
 
     @app.on_event("startup")
     def _start_telemetry():
@@ -186,7 +191,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.get("/api/masters/{mac}/ports/{port}/signal")
     def get_signal(mac: str, port: int):
-        row = sig_registry.get(mac, _designation(port))
+        row = sig_registry.get(mac, _designation(mac, port))
         if row is None:
             return None
         return {"type": row.type, "name": row.published_name,
@@ -196,7 +201,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.post("/api/masters/{mac}/ports/{port}/signal")
     def save_signal(mac: str, port: int, body: SignalDraftRequest):
-        designation = _designation(port)
+        designation = _designation(mac, port)
         existing = sig_registry.get(mac, designation)
         if existing is not None and existing.signal_id is not None:
             raise HTTPException(status_code=409, detail="already_published")
@@ -211,7 +216,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         client = _sigma_client()
         if client is None:
             raise HTTPException(status_code=409, detail="sigma_not_configured")
-        designation = _designation(port)
+        designation = _designation(mac, port)
         row = sig_registry.get(mac, designation)
         if row is None:
             raise HTTPException(status_code=404, detail="no_draft")
@@ -243,7 +248,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.get("/api/masters/{mac}/ports/{port}/alarm")
     def get_alarm(mac: str, port: int):
-        d = alarm_registry.get(mac, _designation(port))
+        d = alarm_registry.get(mac, _designation(mac, port))
         if d is None:
             return None
         return {"machineId": d.machine_id, "message": d.message,
@@ -252,14 +257,14 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.post("/api/masters/{mac}/ports/{port}/alarm")
     def save_alarm(mac: str, port: int, body: AlarmRequest):
-        alarm_registry.save_def(mac, _designation(port),
+        alarm_registry.save_def(mac, _designation(mac, port),
                                 machine_id=body.machineId, message=body.message,
                                 severity=body.severity, type=body.type)
         return get_alarm(mac, port)
 
     @app.delete("/api/masters/{mac}/ports/{port}/alarm")
     def delete_alarm(mac: str, port: int):
-        alarm_registry.delete(mac, _designation(port))
+        alarm_registry.delete(mac, _designation(mac, port))
         return {"ok": True}
 
     # --- IO-Link event alarms (an IO-Link port's events -> SIGMA alerts) -----
@@ -268,7 +273,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.get("/api/masters/{mac}/ports/{port}/event-alarm")
     def get_event_alarm(mac: str, port: int):
-        c = event_registry.get_config(mac, _designation(port))
+        c = event_registry.get_config(mac, _designation(mac, port))
         if c is None:
             return None
         return {"machineId": c.machine_id, "type": c.type,
@@ -276,14 +281,14 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
 
     @app.post("/api/masters/{mac}/ports/{port}/event-alarm")
     def save_event_alarm(mac: str, port: int, body: EventAlarmRequest):
-        event_registry.save_config(mac, _designation(port),
+        event_registry.save_config(mac, _designation(mac, port),
                                    machine_id=body.machineId, type=body.type,
                                    enabled=body.enabled)
         return get_event_alarm(mac, port)
 
     @app.delete("/api/masters/{mac}/ports/{port}/event-alarm")
     def delete_event_alarm(mac: str, port: int):
-        event_registry.delete_config(mac, _designation(port))
+        event_registry.delete_config(mac, _designation(mac, port))
         return {"ok": True}
 
     @app.get("/api/masters/{mac}/ports/{port}/events")
