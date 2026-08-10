@@ -21,6 +21,15 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-08 (pm-7) — One "Enregistrer" for the whole port (device + SIGMA)
+
+Follow-on to pm-6. Hicham: "I want just one button for both parts." A port still had the device-config save (top) AND the SIGMA "Enregistrer le signal" — two buttons both reading "Enregistrer", looking like duplicates. Collapsed to a **single bottom "Enregistrer"** that commits the whole port in one click: the device write (pin modes, name, unit) + the SIGMA signal draft + the IO-Link event alarms (or a DI alarm). Commit `54cee9b`, NOT pushed. **72 frontend tests pass**, rebuilt to `served/`, verified live on X02 (one click → device + signal + event-alarm calls together, no SIGMA writes).
+
+- **`saveAll()`**: `writeDevice()` then the per-mode SIGMA save; a device-write failure does **not** abort the SIGMA save (independent concerns, each surfaces its own error).
+- **"Créer le signal SIGMA" stays a separate button** — publishing a SIGMA signal is **irreversible** (can't rename/delete), so it must never be folded into a routine save. It now also writes the device first, so a publish commits everything. Demoted to a ghost button so the irreversible action is the *less* prominent one.
+- `saveAlarm()` guards machine+message itself now (the gating moved off the removed per-section button). `.port-actions` row with a divider.
+- Decision recorded: an alert carries `machineId` only, **no `lineId`** — machine-centric on purpose (see pm-5); a machine may be on several lines and a SIGMA alert has one line slot.
+
 ### 2026-08-08 (pm-6) — Unify an IO-Link port's signal + events (one machine, one save)
 
 UX fix Hicham asked for: on an IO-Link port the event-alarm block duplicated the machine picker and had its own save button. An IO-Link port is one measuring point on one machine, so its telemetry signal and its event alarms belong to the **same** machine — folded the event controls into the Signal SIGMA block. Commit `823992b`, NOT pushed. **71 frontend tests pass**, frontend rebuilt to `served/`, verified live on X02.
