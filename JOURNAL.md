@@ -21,6 +21,17 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-10 (am-2) — Remote-IO read perf: getdatamulti batch + driver-profile cache (config page unblocked)
+
+The AL4042 module's config page failed with "Ce maître ne répond pas". Root cause was **not** the device (it pings, IoT-Core answers, `getdatamulti` of 80 leaves = 0.33 s): a full `read_ports` was **~14 s** and, run every collect sweep, **saturated the module's HTTP server**, so the config page's own read collided and timed out. Two fixes (commit `e9a8f8d`, `515` backend tests, NOT pushed):
+
+1. **Batch the read** — `read_ports` did ~80 sequential `getdata` (5 leaves × 16 ch). Now ONE ifm IoT-Core **`getdatamulti`** request. Fixed in the **live path `AutoDriver._read_remote_io`** (the one actually used — the module's driver is `auto`, NOT `IfmIoDriver`; I fixed IfmIoDriver too but it wasn't the hot path). Absent pins are omitted from the batch, so no separate sequential port-count on the hot path. `getdatamulti` datatosend = leading-slash datapoint addresses; the device omits over-range/absent ones and keeps top-level code 200.
+2. **Cache the driver** — `get_driver("auto", ip)` builds a fresh `AutoDriver` each call, throwing away its cached `gettree` profile → **~3 s gettree every read**. `serve_local.py` now wraps `driver_lookup` to reuse one instance per `(name, ip)`. Only the static device shape is cached; live High/Low is always re-read.
+
+**Result:** module read **14–20 s → 3.4 s first call (gettree), ~0.6 s after**. Config page loads; all 16 channels show live High/Low (e.g. P4/pin4 = channel 7 = High, named "ROTATIF"). ifm `gettree` on the AL4042 ≈ 3 s — worth knowing.
+
+**Still pending for live module→SIGMA:** no signal is configured on any module channel yet (sigma_signals empty) → nothing forwards. Next: map a real channel → machine → publish, then the collector streams its 1/0 to SIGMA. (Also: the collector still reads no-signal devices every sweep — a future "skip devices with no published signals" would cut needless load further.)
+
 ### 2026-08-10 (am) — Factory run: InfluxDB restart + SigmaRegistry concurrency fix; SIGMA delivery confirmed
 
 Hicham ran the **real** app on the factory floor (`serve_local.py` / launch name `iolink-live`, port 8080; NIC 192.168.1.249 on the .1 segment). Discovery found real hardware: ifm **AL1590** master (192.168.1.12) + ifm **AL4042** Remote I/O (192.168.1.102, online). Latest built UI is in `served/`. NOT pushed.
