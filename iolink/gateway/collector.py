@@ -46,6 +46,11 @@ class Collector:
         # Optional: turns a published Comptage channel's bit into a running edge
         # count. None -> every digital port stays raw 0/1.
         self._counters = counters
+        # Last digital value written per (mac, label). A digital port only
+        # changes on a flip (state) or a pulse (counter), so re-writing the same
+        # value every fast sweep would flood the one-value-per-request forwarder.
+        # Emit a point only when it changes; SIGMA holds the last value between.
+        self._last_digital: dict = {}
 
     @staticmethod
     def _sid(sig) -> str:
@@ -106,9 +111,15 @@ class Collector:
             # cadence would miss. Anything else stays a 0/1 state.
             if (self._counters is not None and sig is not None
                     and sig.signal_id is not None and sig.type == "Comptage"):
+                # Always bump (edge detection must see every sweep); the count
+                # only changes on a rising edge.
                 value = float(self._counters.bump(master.mac, label, is_high))
             else:
                 value = 1.0 if is_high else 0.0
+            key = (master.mac, label)
+            if self._last_digital.get(key) == value:
+                continue          # unchanged since last sweep -> don't re-write
+            self._last_digital[key] = value
             points.append(Point(
                 measurement=_MEASUREMENT,
                 tags={"master_mac": master.mac, "port": label,

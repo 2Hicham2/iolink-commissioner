@@ -240,12 +240,13 @@ def test_a_comptage_signal_emits_a_cumulative_edge_count(tmp_path):
     driver = FakeRemoteDriver(states)
     c = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
                   clock=lambda: 1_700.0, counters=CounterStore(str(tmp_path / "cnt.db")))
-    seq = [(False, 0.0), (True, 1.0), (True, 1.0), (False, 1.0), (True, 2.0)]
-    for level, expected in seq:
+    # A point is written only when the count CHANGES (else the fast sweep would
+    # flood the forwarder). Held-High and the falling edge don't change it.
+    for level in (False, True, True, False, True):
         states[3] = level
-        influx.points.clear()                    # written_for returns the first
         c.collect_once("bb")
-        assert influx.written_for("CH03").value == expected
+    written = [p.value for p in influx.points if p.tags["port"] == "CH03"]
+    assert written == [0.0, 1.0, 2.0]            # seed 0, pulse->1, pulse->2
 
 
 def test_a_non_comptage_digital_signal_stays_raw_0_1(tmp_path):
@@ -261,6 +262,24 @@ def test_a_non_comptage_digital_signal_stays_raw_0_1(tmp_path):
                   clock=lambda: 1_700.0, counters=CounterStore(str(tmp_path / "cnt.db")))
     c.collect_once("bb")
     assert influx.written_for("CH03").value == 1.0   # a state, not a count
+
+
+def test_an_unchanged_digital_value_is_written_once_not_every_sweep(tmp_path):
+    """Fast sweeps must not flood the forwarder with duplicates: a steady value
+    writes one point, and a new point only appears when it changes."""
+    inv = Inventory(str(tmp_path / "inv.db"))
+    inv.upsert(Master(mac="bb", classification="other_device", driver="ifm_io",
+                      ip="10.0.0.2", port_count=16, kind="remote_io"))
+    influx = FakeInflux()
+    reg = SigmaRegistry(str(tmp_path / "sig.db"))
+    states = {3: True}
+    c = Collector(inv, reg, lambda n, ip=None: FakeRemoteDriver(states), influx,
+                  None, clock=lambda: 1_700.0)
+    c.collect_once("bb"); c.collect_once("bb"); c.collect_once("bb")   # steady High
+    assert [p.value for p in influx.points if p.tags["port"] == "CH03"] == [1.0]
+    states[3] = False
+    c.collect_once("bb")                          # a real change -> one new point
+    assert [p.value for p in influx.points if p.tags["port"] == "CH03"] == [1.0, 0.0]
 
 
 def test_designation_labels_each_device_kind():
