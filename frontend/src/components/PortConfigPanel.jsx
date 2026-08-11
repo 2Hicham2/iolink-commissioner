@@ -642,6 +642,11 @@ export default function PortConfigPanel({ port, caps, mac, onSave }) {
           ) : published ? (
             <>
               <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
+              {/* Immutable, but still show what the port is bound to. */}
+              <div className="signal-readonly">
+                <span>Machine <strong>{machineText || `#${machineId}`}</strong></span>
+                <span>Unité <strong>{signalUnit || "—"}</strong></span>
+              </div>
               {isIoLink && (
                 <>
                   {eventControls()}

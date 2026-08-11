@@ -198,7 +198,22 @@ export default function DiChannelPanel({ port, mac, onSave }) {
       <div className="field signal-sigma">
         <span><Broadcast size={14} /> Signal SIGMA</span>
         {published ? (
-          <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
+          <>
+            <p className="field-status ok">Signal #{signalId} publié — verrouillé.</p>
+            {/* A published signal is immutable, but the user still needs to SEE
+                what this channel is bound to. */}
+            <div className="signal-readonly">
+              <span>Machine <strong>{machineText || `#${machineId}`}</strong></span>
+              <span>Type <strong>{sigType || "—"}</strong></span>
+            </div>
+            <div className="signal-readonly">
+              <span>Canal <strong>{designation}</strong></span>
+              <span>Unité <strong>{signalUnit || "—"}</strong></span>
+            </div>
+            <div className="signal-readonly">
+              <span>id IoT <strong>{iotNumber}</strong></span>
+            </div>
+          </>
         ) : (
           <>
             <label className="field">

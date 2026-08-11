@@ -74,11 +74,16 @@ describe("DiChannelPanel signal block", () => {
     expect(pub).not.toBeDisabled();
   });
 
-  it("loads an existing published signal as locked", async () => {
+  it("loads an existing published signal as locked, but still shows its binding", async () => {
     api.getSignal.mockResolvedValueOnce({ ok: true, body: {
       type: "Comptage", name: "Rotatif", iotNumber: "IOT-mod-CH03",
       machineId: 40, unit: "count", port: "CH03", signalId: 77 } });
     render(<DiChannelPanel port={ch} mac="mod" onSave={vi.fn(async () => ({ ok: true }))} />);
     expect(await screen.findByText(/#77 publié/)).toBeInTheDocument();
+    // The locked view still surfaces the machine + channel it's bound to.
+    await waitFor(() => expect(screen.getByText(/PET-01/)).toBeInTheDocument());
+    expect(screen.getByText("CH03")).toBeInTheDocument();
+    // No editable machine field once locked.
+    expect(screen.queryByPlaceholderText("Rechercher une machine…")).toBeNull();
   });
 });
