@@ -188,6 +188,17 @@ def build_app():
             name="Température convoyeur", unit="°C",
             name_written=True, unit_written=False))
 
+    @app.middleware("http")
+    async def _no_cache_html(request, call_next):
+        # Keep index.html fresh so a rebuild is always picked up; the hashed
+        # JS/CSS assets stay cacheable. Mirrors serve_local.py.
+        resp = await call_next(request)
+        if resp.headers.get("content-type", "").startswith("text/html"):
+            resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            resp.headers["Pragma"] = "no-cache"
+            resp.headers["Expires"] = "0"
+        return resp
+
     app.mount("/", StaticFiles(directory=os.path.join(ROOT, "served"), html=True),
               name="web")
     return app
