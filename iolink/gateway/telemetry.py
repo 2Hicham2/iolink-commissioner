@@ -39,6 +39,7 @@ class TelemetryService:
                  alarm_pace=0.0, event_pace=0.0, rearm_after=30.0,
                  counter_store=None):
         self._inv = inventory
+        self._registry = registry
         self._influx = influx
         self._sigma = sigma
         self._collect_floor = collect_floor    # min seconds between sweeps (0 = live)
@@ -99,6 +100,9 @@ class TelemetryService:
             return 0
         total = 0
         for master in self._inv.list_masters():
+            if not self._has_published(master.mac):
+                continue        # nothing published here -> don't read it (a dead
+                                # or idle master would only stall the sweep)
             try:
                 total += self._collector.collect_once(master.mac)
             except Exception as exc:
@@ -106,6 +110,13 @@ class TelemetryService:
                 logger.warning("collect sweep failed on %s: %s",
                                master.mac, _code(exc))
         return total
+
+    def _has_published(self, mac: str) -> bool:
+        # No registry to consult (a bare test/edge wiring) -> don't filter.
+        if self._registry is None:
+            return True
+        return any(s.signal_id is not None
+                   for s in self._registry.list_for(mac))
 
     def forward_once(self) -> int:
         if self._forwarder is None:

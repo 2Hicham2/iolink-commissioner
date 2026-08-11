@@ -94,6 +94,29 @@ def test_a_failing_master_does_not_stop_the_sweep(monkeypatch):
     assert svc.status()["last_error"] == "RuntimeError"
 
 
+def test_collect_skips_a_master_with_no_published_signal(tmp_path):
+    """A device with nothing published is not read at all — its data would go
+    nowhere, and reading it (a dead/idle master especially) only stalls the
+    sweep and delays every other master's telemetry."""
+    from iolink.gateway.registry import SigmaRegistry
+    reg = SigmaRegistry(str(tmp_path / "sig.db"))
+    reg.save_draft("bb", "CH03", type="Comptage", name="n", unit="pcs",
+                   iot_number="IOT", machine_id=1)
+    reg.mark_published("bb", "CH03", 5, "2026-01-01T00:00:00Z")
+    svc = TelemetryService(OneMasterInv(["aa", "bb"]), reg, None, None,
+                           influx=FakeCollectorInflux())
+    seen = []
+
+    class C:
+        def collect_once(self, mac):
+            seen.append(mac)
+            return 1
+
+    svc._collector = C()
+    svc.collect_all_once()
+    assert seen == ["bb"]      # aa has no published signal -> skipped
+
+
 def test_forward_once_reports_a_scrubbed_status_on_failure():
     svc = TelemetryService(OneMasterInv([]), None, None, None,
                            influx=object(), sigma=object())
