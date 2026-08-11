@@ -21,6 +21,22 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-10 (am-4) — First real module signals live in SIGMA; published-signal config now visible
+
+**Milestone — the AL4042 module is streaming to SIGMA.** Hicham configured channels in the UI but nothing appeared, because the "Créer le signal SIGMA" clicks hit the **cached old bundle** (stale JS) so the signals stayed local drafts, never created in SIGMA. Published them via the API (`POST …/ports/{n}/signal/publish`). Now live and forwarding (value = DI High/Low → 1/0, ~30 s cadence, verified in SIGMA `signal-values`):
+
+| Signal | Channel | Name | Machine |
+|---|---|---|---|
+| #87 | CH03 (P2/pin4) | SCOTCHEUSE | PACK-01 (66) |
+| #88 | CH07 (P4/pin4) | ROTATIF | ROT-01 (41) |
+| #89 | CH11 (P6/pin4) | emb01 | EMB-01 (45) |
+| #90 | CH15 (P8/pin4) | emb02 | EMB-02 (49) |
+
+- **CH09 "ENROBEUSE"** is named but has no machine/signal yet — publish pending (likely ENR-01).
+- **UI fix (commit `7e5dba5`):** a published signal used to lock to just "Signal #N publié — verrouillé", hiding its binding. Now it shows machine/type/unit/id-IoT **read-only** in both `DiChannelPanel` and `PortConfigPanel`. 76 frontend tests.
+- **Recurring gotcha — stale JS bundle:** after every `vite build`, the browser serves the OLD bundle from cache; the fix is a hard-refresh / cache-bust. This bit Hicham twice (channel signal block invisible; publish clicks no-op). **TODO: add no-cache headers for `index.html` in `serve_local.py`** so `served/` is always picked up fresh.
+- **State note:** Hicham disconnected from the module afterwards, so `192.168.1.102` is now unreachable — the config page correctly shows "ne répond pas", and live values pause until it's reconnected. Published signals + their associations persist regardless.
+
 ### 2026-08-10 (am-3) — SIGMA signal per remote-IO channel (machine + unit), like a master port
 
 Made every module channel configurable with a machine + unit + type — i.e. a channel can now become a SIGMA signal, same as a master IO-Link port. Commit `dd02990`, `517` backend + `76` frontend tests, NOT pushed. Live-verified on the AL4042.
