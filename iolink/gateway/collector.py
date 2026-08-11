@@ -36,20 +36,27 @@ def designation(kind: str, port: int) -> str:
 
 class Collector:
     def __init__(self, inventory, registry, driver_lookup, influx,
-                 param_service, clock=time.time):
+                 param_service, clock=time.time, counters=None):
         self._inv = inventory
         self._registry = registry
         self._lookup = driver_lookup
         self._influx = influx
         self._params = param_service
         self._clock = clock
+        # Optional: turns a published Comptage channel's bit into a running edge
+        # count. None -> every digital port stays raw 0/1.
+        self._counters = counters
+
+    @staticmethod
+    def _sid(sig) -> str:
+        # Empty, not absent: an unpublished port is still recorded, it just
+        # cannot be forwarded until it has a signal (spec 5). The forwarder keys
+        # on this tag being non-empty — and a draft (signal_id None) must read as
+        # empty, never the string "None".
+        return str(sig.signal_id) if sig and sig.signal_id is not None else ""
 
     def _signal_id(self, mac: str, label: str) -> str:
-        sig = self._registry.get(mac, label)
-        # Empty, not absent: an unpublished port is still recorded, it just
-        # cannot be forwarded until it has a signal (spec 5). The forwarder
-        # keys on this tag being non-empty.
-        return str(sig.signal_id) if sig else ""
+        return self._sid(self._registry.get(mac, label))
 
     def _analog_points(self, master, time_ns: int) -> list:
         points = []
@@ -92,12 +99,22 @@ class Collector:
             if ch.value not in ("High", "Low"):
                 continue
             label = designation(master.kind, ch.port)
+            sig = self._registry.get(master.mac, label)
+            is_high = ch.value == "High"
+            # A published Comptage signal reports a CUMULATIVE edge count
+            # (pieces) — the collector sees pulses the slow forward-to-SIGMA
+            # cadence would miss. Anything else stays a 0/1 state.
+            if (self._counters is not None and sig is not None
+                    and sig.signal_id is not None and sig.type == "Comptage"):
+                value = float(self._counters.bump(master.mac, label, is_high))
+            else:
+                value = 1.0 if is_high else 0.0
             points.append(Point(
                 measurement=_MEASUREMENT,
                 tags={"master_mac": master.mac, "port": label,
-                      "signal_id": self._signal_id(master.mac, label),
+                      "signal_id": self._sid(sig),
                       "unit": "", "kind": "digital"},
-                value=1.0 if ch.value == "High" else 0.0, time_ns=time_ns))
+                value=value, time_ns=time_ns))
         return points
 
     def collect_once(self, mac: str) -> int:

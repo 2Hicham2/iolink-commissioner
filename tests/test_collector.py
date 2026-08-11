@@ -220,6 +220,49 @@ def test_a_digital_channel_is_written_as_one_or_zero_without_a_unit(tmp_path):
     assert off.value == 0.0
 
 
+def _published(reg, mac, label, sid, type):
+    reg.save_draft(mac, label, type=type, name="n", unit="pcs",
+                   iot_number="IOT", machine_id=66)
+    reg.mark_published(mac, label, sid, "2026-01-01T00:00:00Z")
+
+
+def test_a_comptage_signal_emits_a_cumulative_edge_count(tmp_path):
+    """A published Comptage channel reports pieces (a running total of rising
+    edges), not the raw bit — that is what turns 0/1 into a real counter."""
+    from iolink.gateway.counters import CounterStore
+    inv = Inventory(str(tmp_path / "inv.db"))
+    inv.upsert(Master(mac="bb", classification="other_device", driver="ifm_io",
+                      ip="10.0.0.2", port_count=16, kind="remote_io"))
+    influx = FakeInflux()
+    reg = SigmaRegistry(str(tmp_path / "sig.db"))
+    _published(reg, "bb", "CH03", 87, "Comptage")
+    states = {3: False}
+    driver = FakeRemoteDriver(states)
+    c = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
+                  clock=lambda: 1_700.0, counters=CounterStore(str(tmp_path / "cnt.db")))
+    seq = [(False, 0.0), (True, 1.0), (True, 1.0), (False, 1.0), (True, 2.0)]
+    for level, expected in seq:
+        states[3] = level
+        influx.points.clear()                    # written_for returns the first
+        c.collect_once("bb")
+        assert influx.written_for("CH03").value == expected
+
+
+def test_a_non_comptage_digital_signal_stays_raw_0_1(tmp_path):
+    from iolink.gateway.counters import CounterStore
+    inv = Inventory(str(tmp_path / "inv.db"))
+    inv.upsert(Master(mac="bb", classification="other_device", driver="ifm_io",
+                      ip="10.0.0.2", port_count=16, kind="remote_io"))
+    influx = FakeInflux()
+    reg = SigmaRegistry(str(tmp_path / "sig.db"))
+    _published(reg, "bb", "CH03", 87, "État")     # not Comptage
+    driver = FakeRemoteDriver({3: True})
+    c = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
+                  clock=lambda: 1_700.0, counters=CounterStore(str(tmp_path / "cnt.db")))
+    c.collect_once("bb")
+    assert influx.written_for("CH03").value == 1.0   # a state, not a count
+
+
 def test_designation_labels_each_device_kind():
     assert designation("iolink_master", 2) == "X02"
     assert designation("remote_io", 3) == "CH03"

@@ -14,6 +14,7 @@ from iolink.iodd.units import UnitTable
 from iolink.isdu_service import IsduError, IsduService
 from iolink.gateway import influx_client, sigma_client
 from iolink.gateway.alarms import AlarmRegistry
+from iolink.gateway.counters import CounterStore
 from iolink.gateway.event_alarms import EventAlarmRegistry
 from iolink.gateway.registry import SigmaRegistry
 from iolink.gateway.telemetry import TelemetryService
@@ -143,7 +144,8 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         inv, SigmaRegistry(db_path), driver_lookup, param_svc,
         influx=influx_client.InfluxClient(_influx_cfg) if _influx_cfg else None,
         sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None,
-        alarm_registry=alarm_registry, event_registry=event_registry)
+        alarm_registry=alarm_registry, event_registry=event_registry,
+        counter_store=CounterStore(db_path))
 
     # Signal definition (draft + publish to SIGMA). Its own registry handle on
     # the same DB, and a fresh SIGMA client per request — both optional-config.

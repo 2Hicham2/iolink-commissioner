@@ -36,7 +36,8 @@ class TelemetryService:
     def __init__(self, inventory, registry, driver_lookup, param_service,
                  influx=None, sigma=None, alarm_registry=None,
                  event_registry=None, collect_floor=0.0, forward_pace=0.0,
-                 alarm_pace=0.0, event_pace=0.0, rearm_after=30.0):
+                 alarm_pace=0.0, event_pace=0.0, rearm_after=30.0,
+                 counter_store=None):
         self._inv = inventory
         self._influx = influx
         self._sigma = sigma
@@ -46,7 +47,8 @@ class TelemetryService:
         self._event_pace = event_pace           # seconds between event sweeps
         self._last_error = ""
         self._collector = (
-            Collector(inventory, registry, driver_lookup, influx, param_service)
+            Collector(inventory, registry, driver_lookup, influx, param_service,
+                      counters=counter_store)
             if influx is not None else None)
         self._forwarder = (
             Forwarder(influx, sigma, registry)
