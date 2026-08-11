@@ -30,10 +30,15 @@ class CounterStore:
             row = self._conn.execute(
                 'SELECT "count", "last_high" FROM sigma_counters'
                 ' WHERE "master_mac"=? AND "port"=?', (master_mac, port)).fetchone()
-            count = int(row[0]) if row else 0
-            last_high = bool(row[1]) if row else False
-            if is_high and not last_high:            # rising edge = one pulse
-                count += 1
+            if row is None:
+                # First sighting: record the baseline level only. A wire already
+                # High at publish time is a held state, not a fresh pulse, so
+                # seeding here avoids a phantom +1.
+                count, last_high = 0, is_high
+            else:
+                count, last_high = int(row[0]), bool(row[1])
+                if is_high and not last_high:        # rising edge = one pulse
+                    count += 1
             self._conn.execute(
                 'INSERT INTO sigma_counters ("master_mac", "port", "count", "last_high")'
                 ' VALUES (?, ?, ?, ?) ON CONFLICT("master_mac", "port") DO UPDATE SET'
