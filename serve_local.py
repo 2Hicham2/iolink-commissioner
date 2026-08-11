@@ -55,6 +55,22 @@ app = create_app(
     ],
     add_drivers=[IfmIoDriver(), OpcUaDriver()],
 )
+@app.middleware("http")
+async def _no_cache_html(request, call_next):
+    # index.html must never be served stale: it points at the content-hashed
+    # JS/CSS bundle, so a cached index.html pins the browser to an OLD bundle
+    # after every rebuild — the factory kept clicking a stale UI (invisible new
+    # fields, publish buttons that no-op'd). Force revalidation for the HTML
+    # entrypoint; the hashed assets carry a fresh name each build and stay
+    # cacheable, so this costs nothing but a 304 on the small index.
+    resp = await call_next(request)
+    if resp.headers.get("content-type", "").startswith("text/html"):
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        resp.headers["Pragma"] = "no-cache"
+        resp.headers["Expires"] = "0"
+    return resp
+
+
 app.mount("/", StaticFiles(directory=os.path.join(ROOT, "served"), html=True), name="web")
 
 if __name__ == "__main__":
