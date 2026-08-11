@@ -212,7 +212,7 @@ def test_a_digital_channel_is_written_as_one_or_zero_without_a_unit(tmp_path):
     driver = FakeRemoteDriver({3: True, 4: False})
     reg = SigmaRegistry(str(tmp_path / "sig.db"))
     collector = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
-                          clock=lambda: 1_700.0)
+                          clock=lambda: 1_700.0, report_interval=0.0)
     collector.collect_once("bb")
     on = influx.written_for("CH03")
     off = influx.written_for("CH04")
@@ -239,7 +239,8 @@ def test_a_comptage_signal_emits_a_cumulative_edge_count(tmp_path):
     states = {3: False}
     driver = FakeRemoteDriver(states)
     c = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
-                  clock=lambda: 1_700.0, counters=CounterStore(str(tmp_path / "cnt.db")))
+                  clock=lambda: 1_700.0, report_interval=0.0,
+                  counters=CounterStore(str(tmp_path / "cnt.db")))
     # A point is written only when the count CHANGES (else the fast sweep would
     # flood the forwarder). Held-High and the falling edge don't change it.
     for level in (False, True, True, False, True):
@@ -259,7 +260,8 @@ def test_a_non_comptage_digital_signal_stays_raw_0_1(tmp_path):
     _published(reg, "bb", "CH03", 87, "État")     # not Comptage
     driver = FakeRemoteDriver({3: True})
     c = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
-                  clock=lambda: 1_700.0, counters=CounterStore(str(tmp_path / "cnt.db")))
+                  clock=lambda: 1_700.0, report_interval=0.0,
+                  counters=CounterStore(str(tmp_path / "cnt.db")))
     c.collect_once("bb")
     assert influx.written_for("CH03").value == 1.0   # a state, not a count
 
@@ -274,12 +276,37 @@ def test_an_unchanged_digital_value_is_written_once_not_every_sweep(tmp_path):
     reg = SigmaRegistry(str(tmp_path / "sig.db"))
     states = {3: True}
     c = Collector(inv, reg, lambda n, ip=None: FakeRemoteDriver(states), influx,
-                  None, clock=lambda: 1_700.0)
+                  None, clock=lambda: 1_700.0, report_interval=0.0)
     c.collect_once("bb"); c.collect_once("bb"); c.collect_once("bb")   # steady High
     assert [p.value for p in influx.points if p.tags["port"] == "CH03"] == [1.0]
     states[3] = False
     c.collect_once("bb")                          # a real change -> one new point
     assert [p.value for p in influx.points if p.tags["port"] == "CH03"] == [1.0, 0.0]
+
+
+def test_a_fast_counter_is_coalesced_to_the_report_cadence(tmp_path):
+    """Pulses faster than report_interval must not flood the forwarder: the
+    counter still catches every edge, but only the latest total is written per
+    window."""
+    from iolink.gateway.counters import CounterStore
+    inv = Inventory(str(tmp_path / "inv.db"))
+    inv.upsert(Master(mac="bb", classification="other_device", driver="ifm_io",
+                      ip="10.0.0.2", port_count=16, kind="remote_io"))
+    influx = FakeInflux()
+    reg = SigmaRegistry(str(tmp_path / "sig.db"))
+    _published(reg, "bb", "CH03", 87, "Comptage")
+    states = {3: False}
+    clk = [1000.0]
+    cnt = CounterStore(str(tmp_path / "cnt.db"))
+    c = Collector(inv, reg, lambda n, ip=None: FakeRemoteDriver(states), influx,
+                  None, clock=lambda: clk[0], counters=cnt, report_interval=1.0)
+    for i in range(20):                          # ~2s of toggling, 0.1s apart
+        states[3] = (i % 2 == 0)
+        clk[0] += 0.1
+        c.collect_once("bb")
+    written = [p.value for p in influx.points if p.tags["port"] == "CH03"]
+    assert len(written) <= 3                      # ~2 windows -> a couple writes
+    assert cnt.get("bb", "CH03") >= 5             # yet every edge was counted
 
 
 def test_designation_labels_each_device_kind():

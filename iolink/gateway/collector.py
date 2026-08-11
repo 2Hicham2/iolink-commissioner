@@ -36,7 +36,8 @@ def designation(kind: str, port: int) -> str:
 
 class Collector:
     def __init__(self, inventory, registry, driver_lookup, influx,
-                 param_service, clock=time.time, counters=None):
+                 param_service, clock=time.time, counters=None,
+                 report_interval=1.0):
         self._inv = inventory
         self._registry = registry
         self._lookup = driver_lookup
@@ -46,11 +47,14 @@ class Collector:
         # Optional: turns a published Comptage channel's bit into a running edge
         # count. None -> every digital port stays raw 0/1.
         self._counters = counters
-        # Last digital value written per (mac, label). A digital port only
-        # changes on a flip (state) or a pulse (counter), so re-writing the same
-        # value every fast sweep would flood the one-value-per-request forwarder.
-        # Emit a point only when it changes; SIGMA holds the last value between.
+        # (value, wrote_at) of the last digital point written per (mac, label).
+        # A digital port re-written every fast sweep would flood the
+        # one-value-per-request forwarder, so emit a point only when the value
+        # changed AND at most once per report_interval. A counter keeps bumping
+        # every sweep (exact), but its running total is reported at this bounded
+        # cadence — SIGMA gets e.g. 100 then 108, never the flood in between.
         self._last_digital: dict = {}
+        self._report_interval = report_interval
 
     @staticmethod
     def _sid(sig) -> str:
@@ -117,9 +121,14 @@ class Collector:
             else:
                 value = 1.0 if is_high else 0.0
             key = (master.mac, label)
-            if self._last_digital.get(key) == value:
-                continue          # unchanged since last sweep -> don't re-write
-            self._last_digital[key] = value
+            last = self._last_digital.get(key)
+            if last is not None:
+                lval, wrote_at = last
+                if value == lval:
+                    continue                      # unchanged -> nothing to report
+                if self._clock() - wrote_at < self._report_interval:
+                    continue                      # too soon; latest total goes next window
+            self._last_digital[key] = (value, self._clock())
             points.append(Point(
                 measurement=_MEASUREMENT,
                 tags={"master_mac": master.mac, "port": label,
