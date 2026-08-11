@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from iolink.api import create_app
 from iolink.catalog import Catalog
 from iolink.inventory import Inventory
-from iolink.models import IoLinkEvent, Port, PortInfo, RawDevice
+from iolink.models import IoLinkEvent, Master, Port, PortInfo, RawDevice
 from iolink.services import DiscoveryService
 
 
@@ -45,6 +45,13 @@ def _devices():
         RawDevice(mac="00:07:46:00:00:DD", type_string="TBEN-L16",
                   ip="192.168.1.14", name="master-lig02-02"),   # Turck, 16 ports
     ]
+
+
+# The fake remote-IO module. DCP-style discovery (scan) only adds masters —
+# real modules arrive via the IoT-Core sweep path — so the demo seeds it
+# straight into the inventory. driver_lookup routes its IP to FakeRemoteIo.
+MODULE_MAC = "00:02:01:70:15:5b"
+MODULE_IP = "192.168.1.20"
 
 
 class FakeDiscovery:
@@ -171,17 +178,75 @@ class FakeVendor:
         return word.to_bytes(2, "big")
 
 
+class FakeRemoteIo:
+    """A fake ifm AL4042 remote-IO module: 16 DI channels (pin4/pin2 on each of
+    8 physical ports). A few read High on a slow, phase-shifted toggle so the
+    collector has live values to forward, and channel settings/names round-trip."""
+
+    def __init__(self):
+        self._names = {}        # channel -> name
+        self._settings = {}     # channel -> {invert, debounce_ms, hold_time_ms, hold_level}
+
+    def capabilities(self):
+        return {"kind": "remote_io", "can_write_name": True,
+                "can_write_unit": False, "can_write_mode": False,
+                "can_write_invert": True, "can_write_debounce": True,
+                "can_write_hold": True, "can_write_ip": True,
+                "name_readback": False}
+
+    def read_ports(self, ip):
+        out = []
+        ch = 0
+        for phys in range(1, 9):
+            for pin in ("pin4", "pin2"):
+                ch += 1
+                s = self._settings.get(ch, {})
+                value = "High" if int(time.monotonic() / 4 + ch) % 3 == 0 else "Low"
+                out.append(PortInfo(
+                    port=ch, phys_port=phys, pin=pin, value=value,
+                    name=self._names.get(ch, ""),
+                    invert=bool(s.get("invert", False)),
+                    debounce_ms=int(s.get("debounce_ms", 0)),
+                    hold_time_ms=int(s.get("hold_time_ms", 0)),
+                    hold_level=s.get("hold_level", "low")))
+        return out
+
+    def write_channel(self, ip, channel, settings):
+        self._settings.setdefault(channel, {}).update(
+            {k: v for k, v in (settings or {}).items() if v is not None})
+
+    def write_port_name(self, ip, port, name):
+        self._names[port] = name
+        return False   # a remote-IO channel name is an app label, not device-written
+
+    def read_events(self, ip, port):
+        return []
+
+    def probe(self, ip):
+        return 8
+
+    def identify(self, ip):
+        return {"mac": "00:02:01:70:15:5b", "product_code": "AL4042",
+                "vendor": "ifm electronic", "type_string": "AL4042", "port_count": 8}
+
+
 def build_app():
     db = os.path.join(tempfile.gettempdir(), "iolink_demo.db")
     if os.path.exists(db):
         os.remove(db)
     vendor = FakeVendor()
+    rio = FakeRemoteIo()
     app = create_app(FakeDiscovery(), db_path=db, edge_subnet="192.168.1.0/24",
-                     driver_lookup=lambda name, ip=None: vendor)
+                     driver_lookup=lambda name, ip=None: rio if ip == MODULE_IP else vendor)
 
     @app.on_event("startup")
     def _seed():
         DiscoveryService(FakeDiscovery(), Catalog.load_default(), Inventory(db)).scan()
+        # Seed the remote-IO module directly (scan is master-only).
+        Inventory(db).upsert(Master(
+            mac=MODULE_MAC, classification="confirmed_master", brand="ifm",
+            model="AL4042", driver="auto", ip=MODULE_IP, name="module-lig01-01",
+            port_count=8, kind="remote_io"))
         Inventory(db).upsert_port(Port(
             master_mac="00:02:01:00:00:AA", port=1,
             connected_device="TA2105 température", mode="IO-Link",
