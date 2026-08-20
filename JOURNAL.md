@@ -21,6 +21,20 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-20 — Brainstorm PARKED: SIGMA-served edge agent (download + pairing)
+
+Started designing how the app becomes **software a client downloads from inside SIGMA** and self-connects. **Parked at the design-approval gate at Hicham's request — no code written, nothing in the app changed.**
+
+📄 **Spec (draft): `C:\Users\Administrateur\docs\superpowers\specs\2026-08-20-sigma-served-edge-agent-design.md`** — read this to resume.
+
+Decisions reached: client gets a short **single-use pairing code** from SIGMA, pastes it into a first-run **Setup page**; the agent redeems it via a new `POST /api/edge/pair` for the credentials of a **dedicated SIGMA user per edge box**.
+
+Two constraints drove it: (a) **SIGMA is another team's** — changes need negotiation, so minimise their work; (b) **SIGMA has only user login→session token, no machine/service tokens** — so asking for a "long-lived agent token" would mean inventing new auth *and* would be **more fragile** (our agent recovers from 401 by re-logging-in, which needs username+password). A dedicated **user account** reuses what SIGMA already has and needs **zero change to our login logic**.
+
+Known architectural work if we build it: `create_app()` reads `secrets/sigma.json` **once at startup**, so an unpaired box stays inert until restart — needs `TelemetryService.configure_sigma(config)` to activate forwarding at runtime.
+
+❓ Open for the SIGMA team: multiple user accounts per client? code per site or per agent? re-pairing semantics?
+
 ### 2026-08-12 (P0) — Release-blocker fixes: deps + production entrypoint (toward client-edge deploy)
 
 Kicked off the finish plan (docs/DEPLOYMENT.md holds the full edge install + cleanup guide, Windows **and** Linux). P0 = things that block installing at a client at all:
