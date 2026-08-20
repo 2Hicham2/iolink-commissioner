@@ -7,6 +7,7 @@ dependencies = [
     "uvicorn>=0.29",
     "pnio-dcp>=1.2",
     "httpx>=0.27",
+    "asyncua>=2.0.1",
 ]
 
 [project.optional-dependencies]

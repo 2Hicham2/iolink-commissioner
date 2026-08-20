@@ -21,6 +21,39 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-12 (P0) — Release-blocker fixes: deps + production entrypoint (toward client-edge deploy)
+
+Kicked off the finish plan (docs/DEPLOYMENT.md holds the full edge install + cleanup guide, Windows **and** Linux). P0 = things that block installing at a client at all:
+
+1. **BUG-1 deps consolidated.** `asyncua` was imported (OPC-UA driver + runners) but missing from `pyproject.toml` — only in a legacy `requirements.txt`, so `pip install .` under-installed. Added `asyncua>=2.0.1` to `pyproject.toml` dependencies and **deleted `requirements.txt`**. Single source of truth now.
+2. **BUG-2 production entrypoint.** `serve_local.py` is dev-only — hardcodes NIC `192.168.1.249`, subnet `192.168.1.0/24`, binds `127.0.0.1:8080` (localhost only → unreachable from other PCs). Added **`serve.py`**: env-driven (`IOLINK_NIC_IP` required; `IOLINK_SUBNET` defaults to the NIC's /24; `IOLINK_HOST` default `0.0.0.0`; `IOLINK_PORT` 8080; `IOLINK_DB`), binds all interfaces, keeps the no-cache-HTML middleware + `served/` mount + driver cache. Same runner works on Windows (NSSM) and Linux (systemd). Compiles clean; env/derivation logic verified. **Still needs a live smoke run — folded into the P1 fresh-install dry-run** (can't bind :8080 while the dev app is up).
+3. **QA gate:** full suites green — **528 backend pytest (2 hardware-skipped) + 76 frontend Vitest.**
+
+Cross-platform status: **Windows proven (running all session); Linux supported-by-design but not yet run once — needs the dry-run before promising a client.**
+
+**`/code-review` pass — 4 findings, all fixed + tested:**
+1. **(data integrity) Multiplier retune caused a phantom jump in SIGMA.** `value = raw * multiplier` rescaled the WHOLE history on every change — when ROT-01 went ×16 while published (raw ~407), SIGMA jumped ~407→~6752 in one interval (a ~+6000 false spike; already happened live today). Fixed with a **rebaseline anchor**: `SigmaSignal.mult_base_raw/mult_base_value` (new REAL cols, default 0/0 → old behaviour for never-retuned signals); emitted value is now `base_value + (raw - base_raw) * multiplier`, and `set_multiplier` snapshots `(current raw, value-so-far)` so only pulses AFTER a retune use the new factor — series stays continuous. Endpoint reads the live raw count from the shared `CounterStore`. New test `test_retuning_a_multiplier_keeps_the_emitted_series_continuous` (x1→x10 mid-stream gives 1,2,12,22 not a jump).
+2. **serve.py crashed on empty/malformed env.** `_env()` treats set-but-empty as unset; NIC validated as IPv4; bad `IOLINK_PORT` exits with a clean message, not a traceback. Verified.
+3. **serve.py duplicated serve_local.py.** Extracted `iolink/edge.py::build_edge_app(nic, subnet, db_path, static_dir, …)`; both entrypoints now call it — no drift.
+4. **Latency constants hardcoded in create_app.** `report_interval` / `forward_concurrency` are now `create_app` args (defaults 0.5 / 4), threaded from the factory; demo/tests no longer forced.
+
+**Suites green: 529 backend (2 hw-skipped) + 76 frontend.** Live app still on old code (harmless — rebaseline is behaviour-neutral for existing signals on restart). Next: P1 cleanup (strip demo/tests/scratch, fresh-DB, service install, dry-run). Branch still NOT pushed.
+
+### 2026-08-12 — Per-signal Comptage multiplier (pieces per pulse) + SIGMA re-push after platform-side deletion (factory, live)
+
+Two things this session, both live on the real AL4042 (`00:02:01:70:15:5b`, .102):
+
+1. **SIGMA had dropped all 4 module signals** (dashboard SIGNAUX: 0) — they were deleted on the **SIGMA platform side**, but locally still marked published (ids 87–90), so the app wouldn't re-push. There is **no unpublish/re-push endpoint** yet. Recovered by hand: re-created the 4 signals on SIGMA (new ids **1=SCOTCHEUSE, 2=ROTATIF, 3=emb01, 4=emb02**), remapped `sigma_signals.signal_id`, set watermarks to now, and pushed current counts. Live flow resumed on the new ids (ROTATIF/emb01 forwarding again, backlog 0). **Idea parked (Hicham said "later"): a "Republier vers SIGMA" button so he can do this in one click if SIGMA drops signals again.**
+
+2. **Per-signal Comptage multiplier (pieces per pulse).** ROTATIF (ROT-01, CH07) pulses **once per box of 16**, so the count must be ×16. Added a per-signal scale factor applied at emit time — **the raw edge count stays raw in `CounterStore`; only the value sent to SIGMA is scaled**, so the factor can be retuned live without corrupting the counter or republishing.
+   - **Backend:** `SigmaSignal.multiplier: float` + `_as_multiplier()` guard (absent/≤0 → 1.0); migration adds `multiplier REAL DEFAULT 1`; `save_draft(multiplier=…)` + new `set_multiplier()` (works on a **published** signal too — scales the value, not the immutable SIGMA identity). Collector Comptage branch: `value = bump(...) * sig.multiplier`. New endpoint `POST /api/masters/{mac}/ports/{port}/signal/multiplier`; `multiplier` added to `SignalDraftRequest` + `get_signal`.
+   - **Frontend (`DiChannelPanel`):** "Pièces par impulsion (×)" input, shown only for Comptage. Editable pre-publish (saved with the draft); on a published signal it's a live retune with an **Appliquer** button hitting the multiplier endpoint. `api.setMultiplier`. Frontend rebuilt to `served/`.
+   - **Live-verified:** set ROT-01 ×16 via the endpoint; raw edge count 422 → emitted to SIGMA (id 2) 6640,6656,…,6752 (+16/pulse, = 422×16). backlog 0. New test `test_a_comptage_multiplier_scales_the_emitted_count`; collector (18) + api-signals + counters + DiChannelPanel (6) suites green.
+
+**Delay tuning (same day, live):** lowered SIGMA lag by two knobs threaded through `TelemetryService` → `Collector`/`Forwarder` and set in `api.py`: **`report_interval` 1.0s → 0.5s** (coalesce window per port — halves the worst-case wait before a changed count is written) and **`forward_concurrency` 1 → 4** (forward up to 4 signals' values to SIGMA in parallel, killing head-of-line waiting when several pulse at once). Steady-state end-to-end now ~0.5–1s (was ~1–2s). Safe at the current signal count; **SIGMA's one-value-per-request is the hard ceiling** — only a SIGMA-side batch endpoint beats it. Live after restart: all 4 signals emitting, backlog 0, no errors. `collect_floor` stays 0 (module read ~0.6s is the floor).
+
+**Ops gotcha this session:** after restarting the app the module's **HTTP/IoT-Core server hung** (ping OK, port 80 refused connects) — stayed dead even with **zero** processes touching it, so it was a **device-side hang, not the app** (initial "duplicate instance" guess was wrong: the two `serve_local.py` PIDs are a launcher-shim parent + real python child = one app). It **recovered on its own** after ~1 min; counting resumed. If it hangs again and doesn't clear, power-cycle the AL4042. **All commits still NOT pushed.**
+
 ### 2026-08-11 (pm) — SIGMA telemetry delay: root-caused and fixed (factory, live)
 
 **Live-verified on the real AL4042.** Edge-side pulse counting worked (ROTATIF caught every pulse), but the counts reached SIGMA with a big, growing delay. Root cause was **not InfluxDB and not SIGMA** — it was the **forward step** (edge→SIGMA): the forwarder posts **one value per HTTP request** (~2–3/s), and fast collection was flooding it. Three fixes + a one-time recovery:
