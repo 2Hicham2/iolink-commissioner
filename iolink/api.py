@@ -55,6 +55,11 @@ class SignalDraftRequest(BaseModel):
     iotNumber: str
     machineId: int
     unit: str = ""
+    multiplier: float = 1.0
+
+
+class MultiplierRequest(BaseModel):
+    multiplier: float
 
 
 class AlarmRequest(BaseModel):
@@ -105,7 +110,9 @@ class PortCountRequest(BaseModel):
 
 def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
                liveness_probe=probe_online, blink_seconds: float = 60.0,
-               blink_runner=None, extra_scans=None, add_drivers=None) -> FastAPI:
+               blink_runner=None, extra_scans=None, add_drivers=None,
+               report_interval: float = 0.5,
+               forward_concurrency: int = 4) -> FastAPI:
     """extra_scans: optional list of callables, each returning candidate IPs
     (str) of devices that don't answer DCP — e.g. an EtherNet/IP List
     Identity broadcast or an IoT-Core subnet sweep. Candidates are pushed
@@ -140,12 +147,20 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     _sigma_cfg = sigma_client.load_config()
     alarm_registry = AlarmRegistry(db_path)
     event_registry = EventAlarmRegistry(db_path)
+    # One CounterStore handle, shared by the collector (bumps it) and the
+    # multiplier endpoint (reads the current raw count to rebaseline).
+    counter_store = CounterStore(db_path)
     telemetry = TelemetryService(
         inv, SigmaRegistry(db_path), driver_lookup, param_svc,
         influx=influx_client.InfluxClient(_influx_cfg) if _influx_cfg else None,
         sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None,
         alarm_registry=alarm_registry, event_registry=event_registry,
-        counter_store=CounterStore(db_path))
+        counter_store=counter_store,
+        # Latency knobs (per-deployment via create_app args): coalesce per port
+        # and forward N signals to SIGMA in parallel. Defaults 0.5s / 4 are safe
+        # at the current signal count; SIGMA's one-value-per-request is the ceiling.
+        report_interval=report_interval,
+        forward_concurrency=forward_concurrency)
 
     # Signal definition (draft + publish to SIGMA). Its own registry handle on
     # the same DB, and a fresh SIGMA client per request — both optional-config.
@@ -199,7 +214,7 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         return {"type": row.type, "name": row.published_name,
                 "iotNumber": row.iot_number, "machineId": row.machine_id,
                 "unit": row.published_unit, "port": row.port,
-                "signalId": row.signal_id}
+                "signalId": row.signal_id, "multiplier": row.multiplier}
 
     @app.post("/api/masters/{mac}/ports/{port}/signal")
     def save_signal(mac: str, port: int, body: SignalDraftRequest):
@@ -209,7 +224,25 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
             raise HTTPException(status_code=409, detail="already_published")
         sig_registry.save_draft(
             mac, designation, type=body.type, name=body.name, unit=body.unit,
-            iot_number=body.iotNumber, machine_id=body.machineId)
+            iot_number=body.iotNumber, machine_id=body.machineId,
+            multiplier=body.multiplier)
+        return get_signal(mac, port)
+
+    @app.post("/api/masters/{mac}/ports/{port}/signal/multiplier")
+    def set_multiplier(mac: str, port: int, body: MultiplierRequest):
+        designation = _designation(mac, port)
+        row = sig_registry.get(mac, designation)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no_signal")
+        # Retunable live, published or not — it scales the emitted value, never
+        # the immutable SIGMA signal identity. Anchor at the CURRENT raw count
+        # and the value emitted so far, so only future pulses use the new factor
+        # and SIGMA's cumulative series never jumps.
+        raw = counter_store.get(mac, designation)
+        current_value = (row.mult_base_value
+                         + (raw - row.mult_base_raw) * row.multiplier)
+        sig_registry.set_multiplier(mac, designation, body.multiplier,
+                                    base_raw=raw, base_value=current_value)
         return get_signal(mac, port)
 
     @app.post("/api/masters/{mac}/ports/{port}/signal/publish")

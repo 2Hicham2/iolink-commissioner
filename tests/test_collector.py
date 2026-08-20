@@ -250,6 +250,60 @@ def test_a_comptage_signal_emits_a_cumulative_edge_count(tmp_path):
     assert written == [0.0, 1.0, 2.0]            # seed 0, pulse->1, pulse->2
 
 
+def test_a_comptage_multiplier_scales_the_emitted_count(tmp_path):
+    """pieces-per-pulse: a rotatif that pulses once per box of 16 reports the
+    raw edge count times 16, while the stored counter stays raw."""
+    from iolink.gateway.counters import CounterStore
+    inv = Inventory(str(tmp_path / "inv.db"))
+    inv.upsert(Master(mac="bb", classification="other_device", driver="ifm_io",
+                      ip="10.0.0.2", port_count=16, kind="remote_io"))
+    influx = FakeInflux()
+    reg = SigmaRegistry(str(tmp_path / "sig.db"))
+    _published(reg, "bb", "CH03", 87, "Comptage")
+    reg.set_multiplier("bb", "CH03", 16, base_raw=0, base_value=0)
+    states = {3: False}
+    driver = FakeRemoteDriver(states)
+    c = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
+                  clock=lambda: 1_700.0, report_interval=0.0,
+                  counters=CounterStore(str(tmp_path / "cnt.db")))
+    for level in (False, True, True, False, True):
+        states[3] = level
+        c.collect_once("bb")
+    written = [p.value for p in influx.points if p.tags["port"] == "CH03"]
+    assert written == [0.0, 16.0, 32.0]          # seed 0, pulse->16, pulse->32
+
+
+def test_retuning_a_multiplier_keeps_the_emitted_series_continuous(tmp_path):
+    """Changing the factor on a live signal must NOT rescale history: only
+    pulses AFTER the change use the new factor, so SIGMA's cumulative counter
+    never jumps. Anchored at (base_raw, base_value) = (raw-so-far, value-so-far)."""
+    from iolink.gateway.counters import CounterStore
+    inv = Inventory(str(tmp_path / "inv.db"))
+    inv.upsert(Master(mac="bb", classification="other_device", driver="ifm_io",
+                      ip="10.0.0.2", port_count=16, kind="remote_io"))
+    influx = FakeInflux()
+    reg = SigmaRegistry(str(tmp_path / "sig.db"))
+    _published(reg, "bb", "CH03", 87, "Comptage")
+    cnt = CounterStore(str(tmp_path / "cnt.db"))
+    states = {3: False}
+    driver = FakeRemoteDriver(states)
+    c = Collector(inv, reg, lambda n, ip=None: driver, influx, None,
+                  clock=lambda: 1_700.0, report_interval=0.0, counters=cnt)
+    # Two pulses at x1 -> emitted 1, 2.
+    for level in (False, True, False, True):
+        states[3] = level
+        c.collect_once("bb")
+    # Retune to x10 mid-stream, anchored at what's been emitted so far.
+    raw = cnt.get("bb", "CH03")                   # == 2
+    reg.set_multiplier("bb", "CH03", 10, base_raw=raw, base_value=2)
+    # Two more pulses: continuous 12, 22 — NOT a jump to 20 then 30.
+    for level in (False, True, False, True):
+        states[3] = level
+        c.collect_once("bb")
+    written = [p.value for p in influx.points if p.tags["port"] == "CH03"]
+    assert written == [0.0, 1.0, 2.0, 12.0, 22.0]
+
+
 def test_a_non_comptage_digital_signal_stays_raw_0_1(tmp_path):
     from iolink.gateway.counters import CounterStore
     inv = Inventory(str(tmp_path / "inv.db"))

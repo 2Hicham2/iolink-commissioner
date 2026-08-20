@@ -39,6 +39,9 @@ export default function DiChannelPanel({ port, mac, onSave }) {
   const [machineOpen, setMachineOpen] = useState(false);
   const [signalId, setSignalId] = useState(null);
   const [sigError, setSigError] = useState("");
+  // Pieces per pulse for a Comptage signal (e.g. a rotatif that fires once per
+  // box of 16). Kept as text so the input can be cleared while typing.
+  const [multiplier, setMultiplier] = useState("1");
 
   const designation = port ? `CH${String(port.port).padStart(2, "0")}` : "";
 
@@ -50,7 +53,7 @@ export default function DiChannelPanel({ port, mac, onSave }) {
     setHoldLevel(port?.hold_level || "low");
     setSigType(DIGITAL_SIGNAL_TYPES[0].value);
     setCountUnit(""); setMachineId(""); setMachineText(""); setMachineOpen(false);
-    setSignalId(null); setSigError("");
+    setSignalId(null); setSigError(""); setMultiplier("1");
     setIotNumber(mac && port ? `IOT-${mac}-${designation}` : "");
   }, [port]);
 
@@ -75,6 +78,7 @@ export default function DiChannelPanel({ port, mac, onSave }) {
         const m = list.find((x) => x.id === sig.machineId);
         setMachineText(m ? m.label : "");
         setSignalId(sig.signalId ?? null);
+        if (sig.multiplier != null) setMultiplier(String(sig.multiplier));
       }
     })();
     return () => { cancelled = true; };
@@ -95,6 +99,9 @@ export default function DiChannelPanel({ port, mac, onSave }) {
   const signalUnit = unitEditable ? (countUnit.trim() || unitDefault) : unitDefault;
   const published = signalId != null;
   const isPresetType = DIGITAL_SIGNAL_TYPES.some((t) => t.value === sigType);
+  // Multiplier only means something for a counter (pieces per pulse).
+  const isCount = sigType === "Comptage";
+  const multNum = Number(multiplier) > 0 ? Number(multiplier) : 1;
 
   function onMachineText(v) {
     setMachineText(v);
@@ -118,9 +125,20 @@ export default function DiChannelPanel({ port, mac, onSave }) {
   async function persistSignalDraft() {
     if (!mac || !machineId) return true;
     const r = await api.saveSignalDraft(mac, port.port, {
-      type: sigType, name, iotNumber, machineId: Number(machineId), unit: signalUnit });
+      type: sigType, name, iotNumber, machineId: Number(machineId),
+      unit: signalUnit, multiplier: isCount ? multNum : 1 });
     if (!r.ok) { setSigError(r.body?.detail || "erreur"); return false; }
     return true;
+  }
+
+  // A published Comptage signal can have its pieces-per-pulse retuned live —
+  // the factor scales the emitted value, not the immutable SIGMA signal.
+  async function applyMultiplier() {
+    setBusy(true); setSigError("");
+    try {
+      const r = await api.setMultiplier(mac, port.port, multNum);
+      if (!r.ok) setSigError(r.body?.detail || "erreur");
+    } finally { setBusy(false); }
   }
 
   // ONE save: the channel's device settings AND its SIGMA signal draft.
@@ -213,6 +231,20 @@ export default function DiChannelPanel({ port, mac, onSave }) {
             <div className="signal-readonly">
               <span>id IoT <strong>{iotNumber}</strong></span>
             </div>
+            {isCount && (
+              <label className="field">
+                <span>Pièces par impulsion (×)</span>
+                <div className="machine-combo">
+                  <input type="number" min={1} step={1} value={multiplier}
+                    className="count-mult"
+                    onChange={(e) => setMultiplier(e.target.value)} />
+                  <button type="button" className="btn-ghost" onClick={applyMultiplier}
+                    disabled={busy}>Appliquer</button>
+                </div>
+                <span className="field-note">1 impulsion = {multNum} pièce(s).
+                  Ajustable sans republier.</span>
+              </label>
+            )}
           </>
         ) : (
           <>
@@ -268,6 +300,17 @@ export default function DiChannelPanel({ port, mac, onSave }) {
               <span>Canal <strong>{designation}</strong></span>
               <span>Unité <strong>{signalUnit || "—"}</strong></span>
             </div>
+
+            {isCount && (
+              <label className="field">
+                <span>Pièces par impulsion (×)</span>
+                <input type="number" min={1} step={1} value={multiplier}
+                  className="count-mult"
+                  onChange={(e) => setMultiplier(e.target.value)} />
+                <span className="field-note">1 impulsion = {multNum} pièce(s).
+                  Ex. un rotatif qui pulse une fois par carton de 16.</span>
+              </label>
+            )}
 
             {machines.length === 0 && (
               <p className="field-note">SIGMA non connecté — brouillon enregistré localement.</p>

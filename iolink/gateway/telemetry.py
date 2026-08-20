@@ -37,7 +37,8 @@ class TelemetryService:
                  influx=None, sigma=None, alarm_registry=None,
                  event_registry=None, collect_floor=0.0, forward_pace=0.0,
                  alarm_pace=0.0, event_pace=0.0, rearm_after=30.0,
-                 counter_store=None):
+                 counter_store=None, report_interval=1.0,
+                 forward_concurrency=1):
         self._inv = inventory
         self._registry = registry
         self._influx = influx
@@ -49,10 +50,10 @@ class TelemetryService:
         self._last_error = ""
         self._collector = (
             Collector(inventory, registry, driver_lookup, influx, param_service,
-                      counters=counter_store)
+                      counters=counter_store, report_interval=report_interval)
             if influx is not None else None)
         self._forwarder = (
-            Forwarder(influx, sigma, registry)
+            Forwarder(influx, sigma, registry, concurrency=forward_concurrency)
             if influx is not None and sigma is not None else None)
         # Alarms need SIGMA (to raise) and their own registry, but NOT InfluxDB —
         # they read the DI live, they do not buffer. So this half runs even on a

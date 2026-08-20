@@ -116,8 +116,13 @@ class Collector:
             if (self._counters is not None and sig is not None
                     and sig.signal_id is not None and sig.type == "Comptage"):
                 # Always bump (edge detection must see every sweep); the count
-                # only changes on a rising edge.
-                value = float(self._counters.bump(master.mac, label, is_high))
+                # only changes on a rising edge. Scale only the pulses since the
+                # last retune, anchored at (base_raw, base_value), so a live
+                # multiplier change stays continuous in SIGMA rather than
+                # rescaling the whole history into a phantom jump.
+                raw = float(self._counters.bump(master.mac, label, is_high))
+                value = (sig.mult_base_value
+                         + (raw - sig.mult_base_raw) * sig.multiplier)
             else:
                 value = 1.0 if is_high else 0.0
             key = (master.mac, label)

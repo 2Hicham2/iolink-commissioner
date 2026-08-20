@@ -39,6 +39,7 @@ const realApi = {
   getSignal: (mac, port) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal`),
   saveSignalDraft: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal`, body),
   publishSignal: (mac, port) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal/publish`),
+  setMultiplier: (mac, port, multiplier) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/signal/multiplier`, { multiplier }),
 
   getAlarm: (mac, port) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/alarm`),
   saveAlarm: (mac, port, body) => post(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/alarm`, body),

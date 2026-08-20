@@ -15,6 +15,16 @@ import threading
 from dataclasses import dataclass
 
 
+def _as_multiplier(value) -> float:
+    """A stored multiplier coerced to a safe positive float. Absent (old row or
+    draft) or non-positive falls back to 1.0 — never zero out a signal."""
+    try:
+        m = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    return m if m > 0 else 1.0
+
+
 @dataclass
 class SigmaSignal:
     master_mac: str
@@ -26,6 +36,18 @@ class SigmaSignal:
     published_at: str
     type: str = ""
     iot_number: str = ""
+    # Pieces per pulse for a Comptage signal: the raw edge count is multiplied
+    # by this on the way to SIGMA (e.g. a rotatif that pulses once per box of
+    # 16). 1.0 = one piece per pulse.
+    multiplier: float = 1.0
+    # Anchor so a live multiplier change stays CONTINUOUS in SIGMA. The emitted
+    # value is  base_value + (raw_count - base_raw) * multiplier  — i.e. only
+    # NEW pulses since the last retune are scaled by the new factor. Without
+    # this, changing the factor rescales the whole history at once and SIGMA
+    # (which reads Comptage as a cumulative counter) sees a phantom jump. A
+    # fresh/never-retuned signal keeps base (0, 0) → value == raw * multiplier.
+    mult_base_raw: float = 0.0
+    mult_base_value: float = 0.0
 
 
 class SigmaRegistry:
@@ -53,6 +75,15 @@ class SigmaRegistry:
             if col not in have:
                 self._conn.execute(
                     f'ALTER TABLE sigma_signals ADD COLUMN "{col}" TEXT')
+        # Comptage scale factor; REAL, defaults to 1 for rows that predate it.
+        if "multiplier" not in have:
+            self._conn.execute(
+                'ALTER TABLE sigma_signals ADD COLUMN "multiplier" REAL DEFAULT 1')
+        # Rebaseline anchor for continuous retuning; 0/0 = value is raw*multiplier.
+        for col in ("mult_base_raw", "mult_base_value"):
+            if col not in have:
+                self._conn.execute(
+                    f'ALTER TABLE sigma_signals ADD COLUMN "{col}" REAL DEFAULT 0')
         self._conn.execute(
             'CREATE TABLE IF NOT EXISTS sigma_machines ('
             '"master_mac" TEXT PRIMARY KEY, "machine_id" INTEGER)')
@@ -139,23 +170,41 @@ class SigmaRegistry:
             self._conn.commit()
 
     def save_draft(self, master_mac: str, port: str, *, type: str, name: str,
-                   unit: str, iot_number: str, machine_id: int) -> None:
+                   unit: str, iot_number: str, machine_id: int,
+                   multiplier: float = 1.0) -> None:
         """Store/replace an unpublished signal for a port. Refuses to touch a
         row that already carries a signal_id — a published signal is immutable."""
         with self._lock:
             self._conn.execute(
                 'INSERT INTO sigma_signals ("master_mac", "port", "signal_id",'
                 ' "published_name", "published_unit", "machine_id", "published_at",'
-                ' "type", "iot_number")'
-                ' VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?)'
+                ' "type", "iot_number", "multiplier")'
+                ' VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?)'
                 ' ON CONFLICT("master_mac", "port") DO UPDATE SET'
                 ' "published_name"=excluded."published_name",'
                 ' "published_unit"=excluded."published_unit",'
                 ' "machine_id"=excluded."machine_id",'
                 ' "type"=excluded."type",'
-                ' "iot_number"=excluded."iot_number"'
+                ' "iot_number"=excluded."iot_number",'
+                ' "multiplier"=excluded."multiplier"'
                 ' WHERE "sigma_signals"."signal_id" IS NULL',
-                (master_mac, port, name, unit, int(machine_id), type, iot_number))
+                (master_mac, port, name, unit, int(machine_id), type, iot_number,
+                 _as_multiplier(multiplier)))
+            self._conn.commit()
+
+    def set_multiplier(self, master_mac: str, port: str, multiplier: float,
+                       base_raw: float, base_value: float) -> None:
+        """Update the Comptage scale factor AND its rebaseline anchor together.
+        Allowed on a PUBLISHED signal — the multiplier scales the emitted value,
+        not the immutable SIGMA signal identity. The caller passes the current
+        raw count as base_raw and the value emitted so far as base_value, so the
+        emitted series stays continuous across the change (no phantom jump)."""
+        with self._lock:
+            self._conn.execute(
+                'UPDATE sigma_signals SET "multiplier"=?, "mult_base_raw"=?,'
+                ' "mult_base_value"=? WHERE "master_mac"=? AND "port"=?',
+                (_as_multiplier(multiplier), float(base_raw), float(base_value),
+                 master_mac, port))
             self._conn.commit()
 
     def mark_published(self, master_mac: str, port: str, signal_id: int,
@@ -190,4 +239,7 @@ class SigmaRegistry:
             published_name=r["published_name"],
             published_unit=r["published_unit"], machine_id=int(r["machine_id"]),
             published_at=r["published_at"] or "",
-            type=r["type"] or "", iot_number=r["iot_number"] or "")
+            type=r["type"] or "", iot_number=r["iot_number"] or "",
+            multiplier=_as_multiplier(r["multiplier"]),
+            mult_base_raw=float(r["mult_base_raw"] or 0),
+            mult_base_value=float(r["mult_base_value"] or 0))
