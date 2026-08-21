@@ -24,6 +24,7 @@ _MACHINES = "/api/production/machines"
 _SIGNALS = "/api/production/machine-signals"
 _VALUES = "/api/monitoring/signal-values"
 _ALERTS = "/api/monitoring/alerts"
+_PAIR = "/api/edge/pair"
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,59 @@ def save_config(config: SigmaConfig, path: str = "secrets/sigma.json") -> None:
         f.write(json.dumps(payload))
     os.replace(tmp, p)
     _harden(p)
+
+
+def redeem_code(base_url: str, code: str, agent_name: str = "",
+                transport=None) -> SigmaConfig:
+    """Exchange a one-time pairing code for this box's own SIGMA credentials.
+
+    The only unauthenticated SIGMA call — the code IS the credential — so it
+    deliberately bypasses SigmaClient, which assumes credentials already exist.
+
+    The reply carries a password, so no branch here ever puts the response body
+    in an error detail: statuses are machine-readable labels only.
+    """
+    import httpx
+    url = base_url.rstrip("/")
+    try:
+        with httpx.Client(base_url=url, timeout=_TIMEOUT,
+                          transport=transport) as client:
+            res = client.post(_PAIR, json={"code": code,
+                                           "agent_name": agent_name})
+    except httpx.HTTPError as exc:
+        # str(exc) is a connection message, never a body — safe to keep.
+        raise SigmaError("unreachable", str(exc)[:200]) from exc
+
+    if res.status_code == 404:
+        # Expected until the SIGMA team ships the endpoint. Distinct status so
+        # the UI can say "pairing not available yet" instead of "bad code".
+        raise SigmaError("pairing_unsupported")
+
+    try:
+        body = res.json()
+    except ValueError:
+        raise SigmaError("sigma_error", "response was not JSON") from None
+
+    failed = res.status_code >= 400 or (isinstance(body, dict)
+                                        and body.get("success") is False)
+    if failed:
+        reason = ""
+        if isinstance(body, dict):
+            reason = str(body.get("reason") or "")
+        raise SigmaError(reason or "rejected")
+
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        raise SigmaError("sigma_error", "pair reply had no data")
+    try:
+        return SigmaConfig(
+            base_url=str(data.get("base_url") or url).rstrip("/"),
+            username=str(data["username"]),
+            password=str(data["password"]),
+            site=str(data.get("site", "")))
+    except KeyError:
+        raise SigmaError("sigma_error",
+                         "pair reply was missing credentials") from None
 
 
 class SigmaClient:
