@@ -204,6 +204,17 @@ export const mockApi = {
     return ok({ ok: true });
   },
 
+  // The demo has no SIGMA to pair with, and api.js swaps this object in whole
+  // for the VITE_MOCK build — so these must exist or App's mount-time
+  // setupStatus() call is undefined and the demo dies on load. Reported as
+  // already configured so visitors land on the app, not the Setup screen.
+  setupStatus: async () => ok({ configured: true, baseUrl: "https://sigma.demo",
+                                site: "Usine de démonstration", username: "demo" }),
+  setupManual: async () => ok({ configured: true, baseUrl: "https://sigma.demo",
+                                site: "Usine de démonstration", username: "demo" }),
+  setupPair: async () => ok({ configured: true, baseUrl: "https://sigma.demo",
+                              site: "Usine de démonstration", username: "demo" }),
+
   addMasterByIp: async (ip) => {
     if (masters.some((m) => m.ip === ip)) return err(422, "duplicate");
     const m = {
