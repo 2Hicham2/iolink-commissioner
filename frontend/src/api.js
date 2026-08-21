@@ -50,6 +50,10 @@ const realApi = {
   deleteEventAlarm: (mac, port) => del(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/event-alarm`),
   eventCatalogue: (mac, port) => j(`/api/masters/${encodeURIComponent(mac)}/ports/${port}/events`),
 
+  setupStatus: () => j("/api/setup/status"),
+  setupManual: (body) => post("/api/setup/manual", body),
+  setupPair: (body) => post("/api/setup/pair", body),
+
   ioddList: () => j("/api/iodd"),
   ioddUpload: (file) => j("/api/iodd", { method: "POST", body: file }),
   ioddDelete: (vendorId, deviceId) => j(`/api/iodd/${vendorId}/${deviceId}`, { method: "DELETE" }),

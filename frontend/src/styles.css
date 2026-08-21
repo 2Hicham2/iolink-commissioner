@@ -499,3 +499,30 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; color: var(--text);
 }
 .machine-list li:hover, .machine-list li.active { background: #EEF0FE; color: var(--accent); }
+
+/* Setup screen — full-page card on the app background. */
+.setup-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #F0F5F8;
+  padding: 24px;
+}
+.setup-card {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 28px;
+  width: 100%;
+  max-width: 460px;
+  box-shadow: 0 6px 24px rgba(16, 24, 40, 0.08);
+}
+.setup-card h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  margin: 0 0 8px;
+  color: #3743F6;
+}
+.setup-intro { margin: 0 0 18px; color: #475467; font-size: 14px; }

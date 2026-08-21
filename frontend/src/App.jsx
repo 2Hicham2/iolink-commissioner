@@ -10,6 +10,7 @@ import EditIpModal from "./components/EditIpModal.jsx";
 import AddByIpModal from "./components/AddByIpModal.jsx";
 import Toast from "./components/Toast.jsx";
 import ConnectorView from "./components/ConnectorView.jsx";
+import SetupPage from "./components/SetupPage.jsx";
 
 const TABS = [
   { id: "discovery", label: "Découverte & configuration", Icon: Radar },
@@ -26,6 +27,10 @@ export default function App() {
   const [addingByIp, setAddingByIp] = useState(false);
   const [tab, setTab] = useState("discovery");
   const [selectedMac, setSelectedMac] = useState(null);
+  // null = not checked yet; skipping is allowed because commissioning does not
+  // need SIGMA, so this screen must never be a hard gate.
+  const [setup, setSetup] = useState(null);
+  const [skippedSetup, setSkippedSetup] = useState(false);
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
 
@@ -42,6 +47,8 @@ export default function App() {
     if (announce) flash("Statut actualisé");
   }
   useEffect(() => {
+    api.setupStatus().then((r) =>
+      setSetup(r.ok && r.body ? r.body : { configured: true }));
     api.config().then((r) => { if (r.ok && r.body) setSubnet(r.body.edge_subnet); });
     refresh();
   }, []);
@@ -102,6 +109,15 @@ export default function App() {
     else flash("Erreur : " + (r.body?.detail || "échec"));
   }
   function openPorts(m) { setSelectedMac(m.mac); setTab("ports"); }
+
+  if (setup && !setup.configured && !skippedSetup) {
+    return (
+      <SetupPage
+        onDone={(s) => setSetup(s)}
+        onSkip={() => setSkippedSetup(true)}
+      />
+    );
+  }
 
   return (
     <div className="wrap">
