@@ -11,6 +11,8 @@ Two things shape this module:
 """
 import json
 import logging
+import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +64,54 @@ def load_config(path="secrets/sigma.json") -> SigmaConfig | None:
         # A half-filled file is a misconfiguration, not a working setup.
         logger.warning("sigma config at %s is missing required fields", path)
         return None
+
+
+def _harden(path: Path) -> None:
+    """Restrict the credentials file to its owner.
+
+    `chmod` is the whole story on POSIX. On Windows it is close to a no-op, so
+    the ACL is narrowed instead: inheritance off, then full control granted back
+    to just this user. Best-effort by design — a box that cannot tighten
+    permissions must still be able to pair, so a failure is logged, not raised.
+    """
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        logger.warning("could not chmod %s", path)
+    if os.name != "nt":
+        return
+    user = os.environ.get("USERNAME") or ""
+    if not user:
+        return
+    try:
+        subprocess.run(["icacls", str(path), "/inheritance:r",
+                        "/grant:r", f"{user}:F"],
+                       check=False, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("could not set ACL on %s", path)
+
+
+def save_config(config: SigmaConfig, path: str = "secrets/sigma.json") -> None:
+    """Persist SIGMA credentials for this box.
+
+    Written to a temp file and moved into place, so a crash mid-write cannot
+    leave a half-written file that `load_config` would silently reject. The file
+    holds a password, so it is hardened to owner-only after the move.
+
+    `base_url` is stored already stripped of a trailing slash, matching what
+    `load_config` does on the way in — so a save/load round trip is stable.
+    """
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    payload = {"base_url": config.base_url.rstrip("/"),
+               "username": config.username,
+               "password": config.password,
+               "site": config.site}
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    _harden(tmp)
+    os.replace(tmp, p)
+    _harden(p)
 
 
 class SigmaClient:
