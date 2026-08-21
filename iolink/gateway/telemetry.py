@@ -41,6 +41,14 @@ class TelemetryService:
                  forward_concurrency=1):
         self._inv = inventory
         self._registry = registry
+        # Kept so the SIGMA-dependent halves can be rebuilt at runtime when a
+        # box is paired after boot (see configure_sigma).
+        self._lookup = driver_lookup
+        self._params = param_service
+        self._alarm_registry = alarm_registry
+        self._event_registry = event_registry
+        self._rearm_after = rearm_after
+        self._forward_concurrency = forward_concurrency
         self._influx = influx
         self._sigma = sigma
         self._collect_floor = collect_floor    # min seconds between sweeps (0 = live)
@@ -71,6 +79,10 @@ class TelemetryService:
             and getattr(param_service, "describe", None) is not None else None)
         self._stop = threading.Event()
         self._threads: list = []
+        # Which loops are already running, so a runtime reconfigure starts the
+        # newly-possible ones without double-spawning the existing ones.
+        self._loops: set = set()
+        self._live = False
 
     @property
     def influx_configured(self) -> bool:
@@ -163,15 +175,51 @@ class TelemetryService:
     # --- the live loop (thin) ----------------------------------------------
 
     def run_live(self) -> None:
-        """Start the background threads. No-op for a half that is not configured."""
-        if self._collector is not None:
-            self._threads.append(self._spawn(self._collect_loop))
-        if self._forwarder is not None:
-            self._threads.append(self._spawn(self._forward_loop))
-        if self._alarms is not None:
-            self._threads.append(self._spawn(self._alarm_loop))
-        if self._events is not None:
-            self._threads.append(self._spawn(self._event_loop))
+        """Start the background threads. No-op for a half that is not configured
+        — and re-entrant: configure_sigma() calls the same helper to start a loop
+        that only became possible later."""
+        self._live = True
+        self._start_missing_loops()
+
+    def _start_missing_loops(self) -> None:
+        if not self._live:
+            return                    # run_live() will start them when it runs
+        for name, half, loop in (("collect", self._collector, self._collect_loop),
+                                 ("forward", self._forwarder, self._forward_loop),
+                                 ("alarm", self._alarms, self._alarm_loop),
+                                 ("event", self._events, self._event_loop)):
+            if half is not None and name not in self._loops:
+                self._loops.add(name)
+                self._threads.append(self._spawn(loop))
+
+    def running_loops(self) -> set:
+        """Names of the loops currently running — the observable seam for
+        'did pairing actually start forwarding?'."""
+        return set(self._loops)
+
+    def configure_sigma(self, client) -> None:
+        """Attach, replace, or (with None) detach SIGMA while the app runs.
+
+        A box that boots unpaired has no forwarder, no alarm watcher and no
+        event watcher; pairing must bring all three to life without a restart.
+        Forwarding additionally needs InfluxDB — alarms and events do not, so a
+        box with no InfluxDB still raises alerts.
+        """
+        self._sigma = client
+        self._forwarder = (
+            Forwarder(self._influx, client, self._registry,
+                      concurrency=self._forward_concurrency)
+            if self._influx is not None and client is not None else None)
+        self._alarms = (
+            AlarmWatcher(self._inv, self._alarm_registry, self._lookup, client,
+                         rearm_after=self._rearm_after)
+            if client is not None and self._alarm_registry is not None else None)
+        self._events = (
+            EventWatcher(self._inv, self._event_registry, self._lookup, client,
+                         self._params.describe, rearm_after=self._rearm_after)
+            if client is not None and self._event_registry is not None
+            and getattr(self._params, "describe", None) is not None else None)
+        self._start_missing_loops()
 
     def stop(self) -> None:
         self._stop.set()
