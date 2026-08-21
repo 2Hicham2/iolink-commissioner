@@ -72,7 +72,8 @@ def _harden(path: Path) -> None:
     `chmod` is the whole story on POSIX. On Windows it is close to a no-op, so
     the ACL is narrowed instead: inheritance off, then full control granted back
     to just this user. Best-effort by design — a box that cannot tighten
-    permissions must still be able to pair, so a failure is logged, not raised.
+    permissions must still be able to save credentials, so a failure is logged,
+    not raised.
     """
     try:
         os.chmod(path, 0o600)
@@ -108,8 +109,12 @@ def save_config(config: SigmaConfig, path: str = "secrets/sigma.json") -> None:
                "username": config.username,
                "password": config.password,
                "site": config.site}
-    tmp.write_text(json.dumps(payload), encoding="utf-8")
-    _harden(tmp)
+    # Opened owner-only from the moment it exists, not tightened afterwards:
+    # this file holds a plaintext password, and a default-umask temp file would
+    # leave a window where another local user could read it before _harden runs.
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(payload))
     os.replace(tmp, p)
     _harden(p)
 
