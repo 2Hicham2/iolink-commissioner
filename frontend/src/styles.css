@@ -506,11 +506,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #F0F5F8;
+  background: var(--page);
   padding: 24px;
 }
 .setup-card {
-  background: #FFFFFF;
+  background: var(--card);
   border-radius: 12px;
   padding: 28px;
   width: 100%;
@@ -523,6 +523,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   gap: 8px;
   font-size: 20px;
   margin: 0 0 8px;
-  color: #3743F6;
+  color: var(--accent);
 }
-.setup-intro { margin: 0 0 18px; color: #475467; font-size: 14px; }
+.setup-intro { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
