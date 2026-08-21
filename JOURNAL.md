@@ -21,6 +21,26 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-20 — In-app SIGMA setup: pairing code + manual, no restart
+
+The box no longer needs a hand-placed `secrets/sigma.json`. New Setup screen
+(first run, skippable) takes either a **one-time pairing code** or typed
+credentials; both verify with SIGMA **before** persisting, write owner-only
+(`0600` / restricted ACL), and activate SIGMA **at runtime**.
+
+Key change: `_sigma_cfg` was read once at startup and captured by **two**
+consumers (telemetry's constructor arg and the `_sigma_client()` closure), so a
+box that booted unpaired stayed inert until a restart. Config is now held in a
+mutable holder both read *through*, plus `TelemetryService.configure_sigma()`
+which rebuilds the forwarder/alarm/event halves and starts loops that did not
+exist at boot.
+
+`redeem_code()` targets SIGMA's `POST /api/edge/pair`, which the SIGMA team has
+**not shipped yet** — a 404 surfaces as `pairing_unsupported` and the UI tells
+the operator to use manual mode. Manual mode needs **zero** SIGMA changes and
+works today. Request document for their team:
+`docs/superpowers/specs/2026-08-20-sigma-team-request.md`.
+
 ### 2026-08-20 — Brainstorm PARKED: SIGMA-served edge agent (download + pairing)
 
 Started designing how the app becomes **software a client downloads from inside SIGMA** and self-connects. **Parked at the design-approval gate at Hicham's request — no code written, nothing in the app changed.**

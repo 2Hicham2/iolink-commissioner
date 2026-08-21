@@ -58,6 +58,17 @@ pip install asyncua      # OPC-UA sweep dep (see BUG-1 below)
 
 Create these on the edge box:
 
+**`secrets/sigma.json` is no longer created by hand.** Start the app and open
+`http://<edge-ip>:8080` — the Setup screen asks for the SIGMA address plus either
+a **pairing code** (from SIGMA's download page) or a username/password. The app
+verifies the credentials with SIGMA before saving them, writes them owner-only,
+and starts forwarding immediately — no restart.
+
+Configuring SIGMA is optional: **Configurer plus tard** leaves the box in
+commissioning-only mode, which is a valid deployment for a site with no SIGMA.
+
+The file below is only needed to pre-seed a box (e.g. an image built in advance):
+
 **`secrets/sigma.json`**
 ```json
 {
