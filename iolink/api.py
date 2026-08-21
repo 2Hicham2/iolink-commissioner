@@ -108,6 +108,19 @@ class PortCountRequest(BaseModel):
     port_count: int
 
 
+class ManualSetupRequest(BaseModel):
+    baseUrl: str
+    username: str
+    password: str
+    site: str = ""
+
+
+class PairRequest(BaseModel):
+    baseUrl: str
+    code: str
+    agentName: str = ""
+
+
 def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
                liveness_probe=probe_online, blink_seconds: float = 60.0,
                blink_runner=None, extra_scans=None, add_drivers=None,
@@ -144,7 +157,10 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     # absent secrets file leaves that half inert, and commissioning is
     # unaffected. Built here so it shares the inventory and driver lookup.
     _influx_cfg = influx_client.load_config()
-    _sigma_cfg = sigma_client.load_config()
+    # SIGMA config is HELD, not copied: a box can be paired while running, and
+    # both consumers below (telemetry's forwarder and the _sigma_client()
+    # closure) must see the new credentials without a restart.
+    _sigma = {"cfg": sigma_client.load_config()}
     alarm_registry = AlarmRegistry(db_path)
     event_registry = EventAlarmRegistry(db_path)
     # One CounterStore handle, shared by the collector (bumps it) and the
@@ -153,7 +169,8 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     telemetry = TelemetryService(
         inv, SigmaRegistry(db_path), driver_lookup, param_svc,
         influx=influx_client.InfluxClient(_influx_cfg) if _influx_cfg else None,
-        sigma=sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None,
+        sigma=(sigma_client.SigmaClient(_sigma["cfg"]) if _sigma["cfg"]
+               else None),
         alarm_registry=alarm_registry, event_registry=event_registry,
         counter_store=counter_store,
         # Latency knobs (per-deployment via create_app args): coalesce per port
@@ -167,7 +184,57 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
     sig_registry = SigmaRegistry(db_path)
 
     def _sigma_client():
-        return sigma_client.SigmaClient(_sigma_cfg) if _sigma_cfg else None
+        cfg = _sigma["cfg"]
+        return sigma_client.SigmaClient(cfg) if cfg else None
+
+    def _apply_sigma(cfg) -> None:
+        """Make new credentials live everywhere at once: the holder feeds the
+        per-request clients, configure_sigma rebuilds the telemetry halves and
+        starts any loop that did not exist when the app booted unpaired."""
+        _sigma["cfg"] = cfg
+        telemetry.configure_sigma(
+            sigma_client.SigmaClient(cfg) if cfg else None)
+
+    def _setup_status() -> dict:
+        cfg = _sigma["cfg"]
+        # Deliberately no password — this shape is what the Setup screen renders.
+        return {"configured": cfg is not None,
+                "baseUrl": cfg.base_url if cfg else "",
+                "site": cfg.site if cfg else "",
+                "username": cfg.username if cfg else ""}
+
+    @app.get("/api/setup/status")
+    def setup_status():
+        return _setup_status()
+
+    @app.post("/api/setup/manual")
+    def setup_manual(body: ManualSetupRequest):
+        """Credentials typed by hand. Needs nothing from the SIGMA team, so this
+        path works today and is the fallback when pairing is unavailable."""
+        cfg = sigma_client.SigmaConfig(base_url=body.baseUrl.rstrip("/"),
+                                       username=body.username,
+                                       password=body.password, site=body.site)
+        try:
+            # Verify BEFORE persisting: a box must never be left holding
+            # credentials that do not work.
+            sigma_client.SigmaClient(cfg).login()
+        except sigma_client.SigmaError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+        sigma_client.save_config(cfg)
+        _apply_sigma(cfg)
+        return _setup_status()
+
+    @app.post("/api/setup/pair")
+    def setup_pair(body: PairRequest):
+        """Redeem a one-time code for this box's own credentials."""
+        try:
+            cfg = sigma_client.redeem_code(body.baseUrl, body.code,
+                                           body.agentName)
+        except sigma_client.SigmaError as e:
+            raise HTTPException(status_code=502, detail=e.status)
+        sigma_client.save_config(cfg)
+        _apply_sigma(cfg)
+        return _setup_status()
 
     def _designation(mac: str, port: int) -> str:
         # Must match how the collector labels the point it writes, or a published
