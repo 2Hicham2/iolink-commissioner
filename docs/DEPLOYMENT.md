@@ -13,7 +13,7 @@ how to strip dev/test/demo artifacts so the client gets a clean build.
 | **Python 3.11+** | App runtime | `requires-python = ">=3.11"` |
 | One NIC **on the plant segment** | DCP discovery + device HTTP | e.g. `eth0` with a static IP on the device subnet |
 | **InfluxDB 2.9.x** | Telemetry buffer (collector → SIGMA) | Runs as its own service; the app talks to it over HTTP |
-| Network path to **SIGMA** | Forwarding signals | Base URL + credentials in `secrets/sigma.json` |
+| Network path to **SIGMA** | Forwarding signals | Configured in-app on first run (§4) — optional |
 | **Node/npm** — **build machine only** | Build the frontend | NOT needed on the edge; ship the built `served/` |
 
 ---
@@ -42,15 +42,8 @@ cd /opt/iolink-commissioner
 python3 -m venv .venv
 . .venv/bin/activate
 pip install --upgrade pip
-pip install .            # installs from pyproject.toml
-pip install asyncua      # OPC-UA sweep dep (see BUG-1 below)
+pip install .            # installs everything from pyproject.toml
 ```
-
-> **BUG-1 (must fix before release):** runtime deps are split/incomplete.
-> `asyncua` is imported (OPC-UA driver + `serve_local`) but is **not** in
-> `pyproject.toml`'s `dependencies` — it only sits in the legacy
-> `requirements.txt`. Fold `asyncua` into `pyproject.toml` so `pip install .`
-> pulls everything, then delete `requirements.txt`.
 
 ---
 
@@ -96,12 +89,11 @@ export IOLINK_NIC_IP=10.20.0.5          # the edge NIC IP on the plant segment
 export IOLINK_SUBNET=10.20.0.0/24
 ```
 
-> **BUG-2 (must fix before release):** there is **no production entrypoint**.
-> `serve_local.py` hardcodes `IOLINK_NIC_IP=192.168.1.249`, subnet
-> `192.168.1.0/24`, and binds `127.0.0.1:8080` (localhost only — unreachable
-> from other machines). Add a production runner (`serve.py`) that reads
-> `IOLINK_NIC_IP` / `IOLINK_SUBNET` from the environment and binds
-> `0.0.0.0:8080`. Keep the no-cache-HTML middleware and `served/` mount.
+`serve.py` is the production entrypoint: it reads these from the environment
+and binds `0.0.0.0:8080` so other machines on the plant can reach the UI.
+`IOLINK_NIC_IP` is required; `IOLINK_SUBNET` defaults to that NIC's /24.
+(`serve_local.py` is the dev-only convenience — it hardcodes a NIC and binds
+localhost, so never use it on an edge box.)
 
 ---
 
@@ -166,7 +158,7 @@ manager** differs (no systemd on Windows). Extra Windows notes:
 free, wraps any command as an auto-restarting boot service):
 
 ```powershell
-# after: python -m venv .venv ; .venv\Scripts\pip install . ; pip install asyncua
+# after: python -m venv .venv ; .venv\Scripts\pip install .
 nssm install IOLinkCommissioner "C:\iolink\.venv\Scripts\python.exe" "C:\iolink\serve.py"
 nssm set IOLinkCommissioner AppDirectory C:\iolink
 nssm set IOLinkCommissioner AppEnvironmentExtra IOLINK_NIC_IP=10.20.0.5 IOLINK_SUBNET=10.20.0.0/24
@@ -186,9 +178,9 @@ New-NetFirewallRule -DisplayName "IOLink 8080" -Direction Inbound -LocalPort 808
 **Day-to-day:** `nssm restart IOLinkCommissioner`, `sc query IOLinkCommissioner`,
 `nssm stop IOLinkCommissioner`, tail `C:\iolink\logs\app.log`.
 
-> The production entrypoint (`serve.py`, BUG-2) is needed on Windows **and**
-> Linux — same env-driven runner, binds `0.0.0.0:8080`. `serve_local.py` stays
-> a dev-only convenience.
+> `serve.py` is the production entrypoint on Windows **and** Linux — the same
+> env-driven runner, binding `0.0.0.0:8080`. `serve_local.py` stays a dev-only
+> convenience and must not be used on an edge box.
 
 ---
 
@@ -233,4 +225,6 @@ build, all of these must pass:
 5. Fresh-install dry-run: empty DB, empty `secrets/` filled per §4, on a clean
    box (or container) — proves the install steps above actually work.
 
-Known issues to fix first: **BUG-1** (deps), **BUG-2** (prod entrypoint).
+The two release blockers this guide originally flagged (split dependencies,
+no production entrypoint) are both fixed: `pip install .` now pulls everything,
+and `serve.py` is the env-driven production runner.
