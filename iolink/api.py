@@ -1,4 +1,5 @@
 import os
+import threading
 from dataclasses import asdict
 
 from fastapi import FastAPI, HTTPException, Request
@@ -187,11 +188,47 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         cfg = _sigma["cfg"]
         return sigma_client.SigmaClient(cfg) if cfg else None
 
+    # Two concurrent /api/setup/* requests could otherwise interleave their
+    # verify -> save -> apply sequences (e.g. one's save landing between the
+    # other's verify and apply). One lock serialises setup end to end.
+    _setup_lock = threading.Lock()
+
+    def _has_published_signals() -> bool:
+        """True if any master has a signal with a SIGMA-issued signal_id.
+
+        Guards re-pointing at a different SIGMA server (see _apply_sigma):
+        signal_id/open_alert_id are identifiers issued by a SPECIFIC SIGMA
+        server, so they become stale — and dangerous to keep posting against —
+        the moment base_url changes underneath them.
+        """
+        return any(s.signal_id is not None
+                   for m in inv.list_masters()
+                   for s in sig_registry.list_for(m.mac))
+
+    def _refuse_dangerous_repoint(cfg) -> None:
+        """Refuse (409) re-pointing this box at a DIFFERENT SIGMA server while
+        published signals exist: their signal_id/open_alert_id belong to the
+        OLD server and would silently become meaningless (forwarding posts
+        against someone else's IDs; SIGMA answers 409 to any attempt to
+        re-publish). Re-submitting the SAME base_url — a credential rotation —
+        is unaffected."""
+        current = _sigma["cfg"]
+        if (current is not None and current.base_url != cfg.base_url
+                and _has_published_signals()):
+            raise HTTPException(status_code=409,
+                                detail="different_server_has_published_signals")
+
     def _apply_sigma(cfg) -> None:
         """Make new credentials live everywhere at once: the holder feeds the
         per-request clients, configure_sigma rebuilds the telemetry halves and
         starts any loop that did not exist when the app booted unpaired."""
         _sigma["cfg"] = cfg
+        old_client = getattr(telemetry, "_sigma", None)
+        if old_client is not None:
+            try:
+                old_client.close()
+            except Exception:
+                pass   # closing a stale client must never break pairing
         telemetry.configure_sigma(
             sigma_client.SigmaClient(cfg) if cfg else None)
 
@@ -214,27 +251,32 @@ def create_app(driver, db_path: str, edge_subnet: str, driver_lookup=get_driver,
         cfg = sigma_client.SigmaConfig(base_url=body.baseUrl.rstrip("/"),
                                        username=body.username,
                                        password=body.password, site=body.site)
-        try:
-            # Verify BEFORE persisting: a box must never be left holding
-            # credentials that do not work.
-            sigma_client.SigmaClient(cfg).login()
-        except sigma_client.SigmaError as e:
-            raise HTTPException(status_code=502, detail=e.status)
-        sigma_client.save_config(cfg)
-        _apply_sigma(cfg)
-        return _setup_status()
+        with _setup_lock:
+            try:
+                # Verify BEFORE persisting: a box must never be left holding
+                # credentials that do not work.
+                with sigma_client.SigmaClient(cfg) as c:
+                    c.login()
+            except sigma_client.SigmaError as e:
+                raise HTTPException(status_code=502, detail=e.status)
+            _refuse_dangerous_repoint(cfg)
+            sigma_client.save_config(cfg)
+            _apply_sigma(cfg)
+            return _setup_status()
 
     @app.post("/api/setup/pair")
     def setup_pair(body: PairRequest):
         """Redeem a one-time code for this box's own credentials."""
-        try:
-            cfg = sigma_client.redeem_code(body.baseUrl, body.code,
-                                           body.agentName)
-        except sigma_client.SigmaError as e:
-            raise HTTPException(status_code=502, detail=e.status)
-        sigma_client.save_config(cfg)
-        _apply_sigma(cfg)
-        return _setup_status()
+        with _setup_lock:
+            try:
+                cfg = sigma_client.redeem_code(body.baseUrl, body.code,
+                                               body.agentName)
+            except sigma_client.SigmaError as e:
+                raise HTTPException(status_code=502, detail=e.status)
+            _refuse_dangerous_repoint(cfg)
+            sigma_client.save_config(cfg)
+            _apply_sigma(cfg)
+            return _setup_status()
 
     def _designation(mac: str, port: int) -> str:
         # Must match how the collector labels the point it writes, or a published

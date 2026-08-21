@@ -60,6 +60,16 @@ and starts forwarding immediately — no restart.
 Configuring SIGMA is optional: **Configurer plus tard** leaves the box in
 commissioning-only mode, which is a valid deployment for a site with no SIGMA.
 
+**To change or reset the SIGMA connection on a box that is already
+configured:** stop the service, delete `secrets/sigma.json`, start the
+service again — the Setup screen returns on the next load, since it only shows
+when that file is absent. Note that re-pointing the box at a **different**
+SIGMA server is refused (HTTP 409) while any signal is already published:
+`signal_id`/`open_alert_id` are issued by, and only meaningful to, the SIGMA
+server that issued them, so keeping them while switching servers would
+silently forward against IDs that belong to the old one. Re-entering
+credentials for the *same* server (a rotation) is unaffected.
+
 The file below is only needed to pre-seed a box (e.g. an image built in advance):
 
 **`secrets/sigma.json`**

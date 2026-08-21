@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -105,18 +106,26 @@ def save_config(config: SigmaConfig, path: str = "secrets/sigma.json") -> None:
     """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
     payload = {"base_url": config.base_url.rstrip("/"),
                "username": config.username,
                "password": config.password,
                "site": config.site}
-    # Opened owner-only from the moment it exists, not tightened afterwards:
-    # this file holds a plaintext password, and a default-umask temp file would
-    # leave a window where another local user could read it before _harden runs.
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(payload))
-    os.replace(tmp, p)
+    # A unique temp file per call, not a fixed name: two concurrent saves used
+    # to share one ".tmp" path and could race on it, letting one os.replace
+    # land a half-written file. mkstemp also opens it owner-only (0600) from
+    # the moment it exists, not tightened afterwards — this file holds a
+    # plaintext password, and a default-umask temp file would leave a window
+    # where another local user could read it before _harden runs.
+    fd, tmp_name = tempfile.mkstemp(dir=str(p.parent), prefix=p.name + ".",
+                                    suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(payload))
+        os.replace(tmp, p)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     _harden(p)
 
 
