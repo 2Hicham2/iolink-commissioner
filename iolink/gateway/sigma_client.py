@@ -157,7 +157,13 @@ def redeem_code(base_url: str, code: str, agent_name: str = "",
         reason = ""
         if isinstance(body, dict):
             reason = str(body.get("reason") or "")
-        raise SigmaError(reason or "rejected")
+        if reason:
+            raise SigmaError(reason)
+        if res.status_code >= 500:
+            # Matches SigmaClient._call's convention: 5xx is SIGMA's fault, 4xx
+            # is the request's fault. The setup UI shows different messages.
+            raise SigmaError("sigma_error")
+        raise SigmaError("rejected")
 
     data = body.get("data") if isinstance(body, dict) else None
     if not isinstance(data, dict):

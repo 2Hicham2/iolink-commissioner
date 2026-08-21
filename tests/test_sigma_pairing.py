@@ -49,6 +49,31 @@ def test_surfaces_the_machine_readable_reason(reason):
     assert e.value.status == reason
 
 
+def test_a_400_with_no_reason_falls_back_to_rejected():
+    body = {"success": False}
+    with pytest.raises(SigmaError) as e:
+        redeem_code("https://sigma.example", "BAD",
+                    transport=_t(lambda r: httpx.Response(400, json=body)))
+    assert e.value.status == "rejected"
+
+
+def test_success_false_with_http_200_and_no_reason_is_also_rejected():
+    # SIGMA reports failures with HTTP 200 + success: false, so this path
+    # matters as much as the 4xx one.
+    body = {"success": False}
+    with pytest.raises(SigmaError) as e:
+        redeem_code("https://sigma.example", "BAD",
+                    transport=_t(lambda r: httpx.Response(200, json=body)))
+    assert e.value.status == "rejected"
+
+
+def test_a_5xx_is_sigmas_fault_not_the_requests():
+    with pytest.raises(SigmaError) as e:
+        redeem_code("https://sigma.example", "K7M2-9QXP",
+                    transport=_t(lambda r: httpx.Response(500, text="boom")))
+    assert e.value.status == "sigma_error"
+
+
 def test_a_404_means_sigma_has_not_shipped_the_endpoint_yet():
     # Until the SIGMA team ships /api/edge/pair this is the expected answer —
     # it must be a clean error, never a crash.
