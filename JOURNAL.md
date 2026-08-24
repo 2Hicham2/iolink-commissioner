@@ -21,6 +21,43 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Session log
 
+### 2026-08-21 — Setup hardening: re-point guard, client leaks, concurrent-setup races
+
+Follow-on to the in-app SIGMA setup entry below (whose commits landed this day
+too). That work made the box pairable once; this makes it safe to pair **twice**.
+
+- **Re-pointing at a *different* SIGMA is now refused (409).** `signal_id` and
+  `open_alert_id` are issued by **one specific SIGMA server** — carrying them to
+  another one makes them stale at best and dangerous at worst (values pushed
+  onto a stranger's signal). `POST /api/setup/manual` and `/api/setup/pair` now
+  reject a **different `base_url`** while any published signal exists. Same
+  `base_url` (credential rotation) is unaffected — that case stays easy.
+- **httpx client leaks closed.** The verification `SigmaClient` from
+  `setup/manual` was never closed, and installing new telemetry credentials
+  dropped the outgoing client without closing it — so every re-pair leaked one.
+  Both are closed now.
+- **Credential-save race removed.** `save_config` wrote through a **fixed** temp
+  filename, so two concurrent saves could clobber each other mid-write. Now
+  `tempfile.mkstemp()` per write (still owner-only from creation), cleaned up if
+  the write fails.
+- **Setup serialised.** One `threading.Lock` covers the whole
+  verify -> save -> apply sequence in both setup endpoints, so two concurrent
+  setup requests cannot interleave.
+- **Way back to the Setup screen documented** (`docs/DEPLOYMENT.md`): delete
+  `secrets/sigma.json` and restart. The re-point refusal is documented there too.
+- **Tests:** 3 backend cases for the re-point guard (`tests/test_api_setup.py`)
+  plus a new `frontend/src/App.test.jsx` — fail-open when the setup-status call
+  errors, Setup shown when unconfigured, and skipping it (it is **never** a hard
+  gate).
+
+Also this day: the BUG-1/BUG-2 release-blocker notes were dropped from the docs,
+both being fixed (`7d7884e`).
+
+**Suites re-verified green at this HEAD on 2026-08-24: 562 backend pytest
+(3 hardware-skipped) + 84 frontend Vitest.** Commits `a57f163`, `7d7884e`.
+Branch `feat/remote-io-ifm-support` still **NOT pushed** — 246 commits local,
+179 ahead of `me/main`, nothing on `origin`.
+
 ### 2026-08-20 — In-app SIGMA setup: pairing code + manual, no restart
 
 The box no longer needs a hand-placed `secrets/sigma.json`. New Setup screen
