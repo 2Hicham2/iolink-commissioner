@@ -4,13 +4,13 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Current state (as of 2026-07-17)
 
-- **Git remotes** (added later than this section's date — both exist now):
-  `origin` = `github.com/2Hicham2/iolink-commissioner`, `me` =
-  `github.com/ME4u-art/remote-io-ifm-support`. `master` tracks `origin/master`.
-  **`feat/remote-io-ifm-support` is NOT pushed to either** — it has no remote
-  branch of its own, so push it explicitly by name
-  (`git push -u <remote> feat/remote-io-ifm-support`) rather than relying on a
-  default, or it lands on the wrong ref.
+- **Git remote** (added later than this section's date): one remote only —
+  `origin` = `github.com/2Hicham2/iolink-commissioner`. A second remote `me`
+  (`ME4u-art/remote-io-ifm-support`) existed briefly and was **removed on
+  2026-08-25 at Hicham's request** — everything goes to 2Hicham2. `master`
+  tracks `origin/master` (1 commit ahead). **`feat/remote-io-ifm-support` is
+  NOT pushed** and has no upstream, so push it by name:
+  `git push -u origin feat/remote-io-ifm-support`.
 
 - **M1 + M2 COMPLETE** on branch `master`: DCP/MAC discovery, classifier + device catalog, SQLite inventory, IP set/blink, FastAPI; vendor-driver framework with **generic** + **ifm** drivers (port name read/write with write-verify; unit stored as app label), port REST API, React+Vite connector-view frontend.
 - Line/Machine assignment: user-defined `line`+`machine` per master (factory-agnostic, autocomplete from entered values only), Assigner modal, `POST /api/masters/{mac}/location`, SQLite auto-migration.
