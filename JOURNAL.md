@@ -4,7 +4,15 @@ Shared state file across Hicham's two Claude Code accounts. Every Claude session
 
 ## Current state (as of 2026-07-17)
 
-- **M1 + M2 COMPLETE** on branch `master` (local repo, no remote): DCP/MAC discovery, classifier + device catalog, SQLite inventory, IP set/blink, FastAPI; vendor-driver framework with **generic** + **ifm** drivers (port name read/write with write-verify; unit stored as app label), port REST API, React+Vite connector-view frontend.
+- **Git remotes** (added later than this section's date — both exist now):
+  `origin` = `github.com/2Hicham2/iolink-commissioner`, `me` =
+  `github.com/ME4u-art/remote-io-ifm-support`. `master` tracks `origin/master`.
+  **`feat/remote-io-ifm-support` is NOT pushed to either** — it has no remote
+  branch of its own, so push it explicitly by name
+  (`git push -u <remote> feat/remote-io-ifm-support`) rather than relying on a
+  default, or it lands on the wrong ref.
+
+- **M1 + M2 COMPLETE** on branch `master`: DCP/MAC discovery, classifier + device catalog, SQLite inventory, IP set/blink, FastAPI; vendor-driver framework with **generic** + **ifm** drivers (port name read/write with write-verify; unit stored as app label), port REST API, React+Vite connector-view frontend.
 - Line/Machine assignment: user-defined `line`+`machine` per master (factory-agnostic, autocomplete from entered values only), Assigner modal, `POST /api/masters/{mac}/location`, SQLite auto-migration.
 - Frontend polish done: lucide-react (bundled offline), realistic M12Connector SVG, a11y, modal UX, responsive CSS.
 - Port count + mode: catalog has 4/6/8/16-port models (ifm AL1320/AL1350, Balluff BNI0006, Turck TBEN-L16); classifier matches type-string before OUI. Port mode config (IO-Link/DI/DO/Disabled) via `write_port_mode` + `can_write_mode`.
