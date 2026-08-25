@@ -1,7 +1,9 @@
 import json
 
 import httpx
+import pytest
 
+from iolink.vendors.base import DriverError
 from iolink.vendors.ifm import IfmDriver
 
 
@@ -11,7 +13,9 @@ def make_client(handler):
 
 def test_capabilities():
     assert IfmDriver().capabilities() == {"can_write_name": True, "can_write_unit": False,
-                                          "can_write_mode": True}
+                                          "can_write_mode": True, "name_readback": True,
+                                          "can_read_isdu": True, "can_write_isdu": True,
+                                          "can_read_pdin": True}
 
 
 def test_read_ports_queries_each_port():
@@ -62,3 +66,18 @@ def test_write_port_mode_setdata():
     d.write_port_mode("192.168.1.11", 2, "IO-Link")
     assert "port[2]" in seen["adr"] and seen["adr"].endswith("/mode/setdata")
     assert seen["data"]["value"] == 3
+
+
+def test_probe_returns_none_on_404_not_keyerror():
+    def handler(req):
+        return httpx.Response(200, json={"cid": -1, "adr": "x", "code": 404})
+    d = IfmDriver(client=make_client(handler))
+    assert d.probe("192.168.1.11") is None
+
+
+def test_req_raises_driver_error_on_non_200_code():
+    def handler(req):
+        return httpx.Response(200, json={"code": 404, "adr": "x"})
+    d = IfmDriver(client=make_client(handler))
+    with pytest.raises(DriverError):
+        d._req("192.168.1.11", "/iolinkmaster/numberofports/getdata")

@@ -1,14 +1,14 @@
 import { conflictIps } from "../lib/validation.js";
-import { Cpu, Wifi, AlertTriangle, Tag } from "lucide-react";
+import { Cpu, Wifi, AlertTriangle, Boxes } from "lucide-react";
 
 export default function MetricsRow({ masters }) {
   const conflicts = conflictIps(masters);
   const online = masters.filter((m) => m.online).length;
   const cards = [
-    { label: "Maîtres", value: masters.length, Icon: Cpu },
+    { label: "Maîtres", value: masters.filter((m) => m.kind !== "remote_io").length, Icon: Cpu },
+    { label: "Modules E/S", value: masters.filter((m) => m.kind === "remote_io").length, Icon: Boxes },
     { label: "En ligne", value: online, Icon: Wifi },
     { label: "Conflits IP", value: conflicts.size, cls: conflicts.size ? "danger" : "", Icon: AlertTriangle },
-    { label: "Ports à nommer", value: "—", Icon: Tag },
   ];
   return (
     <section className="metrics">

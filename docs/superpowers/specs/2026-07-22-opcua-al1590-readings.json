@@ -1,0 +1,9 @@
+{
+  "ns5_port8_mode": "1",
+  "ns5_port8_iqin": "1",
+  "ns3_port8_PortMode": "3",
+  "ns3_port8_PortMode_text": "LocalizedText(Locale='iv', Text='DI_C/Q (Pin4)')",
+  "ns3_port8_Status": "ERR BadNoValue",
+  "ns3_port8_PortClass": "LocalizedText(Locale='iv', Text='')",
+  "ns3_port8_ModeEnum": "[LocalizedText(Locale='iv', Text='DEACTIVATED'), LocalizedText(Locale='iv', Text='IOL_MANUAL'), LocalizedText(Locale='iv', Text='IOL_AUTOSTART'), LocalizedText(Locale='iv', Text='DI_C/Q (Pin4)'), LocalizedText(Locale='iv', Text='DO_C/Q (Pin4)')]"
+}

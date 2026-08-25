@@ -10,7 +10,7 @@ def make_client(handler):
 def test_capabilities():
     d = GenericDriver()
     assert d.capabilities() == {"can_write_name": True, "can_write_unit": False,
-                                "can_write_mode": True}
+                                "can_write_mode": True, "name_readback": True}
 
 
 def test_read_ports():

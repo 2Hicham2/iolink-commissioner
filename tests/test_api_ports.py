@@ -32,7 +32,7 @@ class FakeVendor:
 def _client(tmp_path):
     vendor = FakeVendor()
     app = create_app(FakeDriver(), db_path=str(tmp_path / "t.db"),
-                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: vendor)
+                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n, ip=None: vendor)
     return TestClient(app)
 
 
@@ -65,10 +65,29 @@ def test_set_port_mode(tmp_path):
     assert r.status_code == 200 and r.json()["mode_written"] is True
 
 
+def test_get_ports_driver_error_returns_configurable_false(tmp_path):
+    from iolink.vendors.base import DriverError
+
+    class NoSelfDescribeDriver:
+        def capabilities(self): return {}
+        def read_ports(self, ip): raise DriverError("unrecognized")
+
+    vendor = NoSelfDescribeDriver()
+    app = create_app(FakeDriver(), db_path=str(tmp_path / "t3.db"),
+                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n, ip=None: vendor)
+    c = TestClient(app)
+    c.post("/api/scan")
+    r = c.get("/api/masters/00:02:01:00:00:01/ports")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["configurable"] is False
+    assert body["reason"] == "no_selfdescribing_interface"
+
+
 def test_get_ports_no_ip_returns_409(tmp_path):
     vendor = FakeVendor()
     app = create_app(FakeDriver(), db_path=str(tmp_path / "t2.db"),
-                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n: vendor)
+                     edge_subnet="192.168.1.0/24", driver_lookup=lambda n, ip=None: vendor)
     c = TestClient(app)
     from iolink.inventory import Inventory
     from iolink.models import Master

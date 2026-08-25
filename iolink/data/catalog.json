@@ -8,7 +8,7 @@
     "vendor_id": 302,
     "device_id": 1020,
     "oui": "00:02:01",
-    "type_pattern": "^AL132",
+    "type_pattern": "AL132\\d",
     "mgmt_endpoint": "http://{ip}/",
     "source": "bundled"
   },
@@ -21,7 +21,18 @@
     "vendor_id": 302,
     "device_id": 1026,
     "oui": "00:02:01",
-    "type_pattern": "^AL135",
+    "type_pattern": "AL135\\d",
+    "mgmt_endpoint": "http://{ip}/",
+    "source": "bundled"
+  },
+  {
+    "brand": "ifm",
+    "model": "AL1590",
+    "is_master": true,
+    "port_count": 8,
+    "driver": "auto",
+    "oui": "00:02:01",
+    "type_pattern": "AL159\\d",
     "mgmt_endpoint": "http://{ip}/",
     "source": "bundled"
   },
@@ -54,5 +65,15 @@
     "oui": "00:07:46",
     "type_pattern": "^TBEN",
     "source": "bundled"
+  },
+  {
+    "brand": "ifm", "model": "AL4042", "is_master": false, "port_count": 8,
+    "driver": "auto", "oui": "00:02:01", "type_pattern": "AL404\\d",
+    "kind": "remote_io", "source": "bundled"
+  },
+  {
+    "brand": "ifm", "model": "ifm Remote I/O", "is_master": false, "port_count": 8,
+    "driver": "ifm_io", "oui": "00:02:01", "type_pattern": "AL4\\d\\d\\d",
+    "kind": "remote_io", "source": "bundled"
   }
 ]

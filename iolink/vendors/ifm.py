@@ -1,6 +1,6 @@
-import binascii
 from typing import List, Optional
 
+from iolink import isdu
 from iolink.models import PortInfo
 
 # ifm IoT-core port mode numeric values
@@ -15,21 +15,45 @@ class IfmDriver:
         self._client = client
 
     def _req(self, ip: str, adr: str, data=None) -> dict:
-        body = {"code": "request", "cid": -1, "adr": adr}
-        if data is not None:
-            body["data"] = data
-        if self._client is not None:
-            r = self._client.post(f"http://{ip}/", json=body)
-            r.raise_for_status()
-            return r.json()
-        import httpx
-        with httpx.Client(timeout=5) as c:
-            r = c.post(f"http://{ip}/", json=body)
-            r.raise_for_status()
-            return r.json()
+        from iolink.vendors.base import iot_request
+        return iot_request(ip, adr, data=data, client=self._client)
 
     def capabilities(self) -> dict:
-        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True}
+        return {"can_write_name": True, "can_write_unit": False, "can_write_mode": True,
+                "name_readback": True, "can_read_isdu": True, "can_write_isdu": True,
+                "can_read_pdin": True}
+
+    def read_isdu(self, ip: str, port: int, index: int, subindex: int = 0) -> bytes:
+        res = self._req(
+            ip, f"/iolinkmaster/port[{port}]/iolinkdevice/iolreadacyclic/getdata",
+            data={"index": index, "subindex": subindex})
+        hexv = (res.get("data") or {}).get("value") or ""
+        try:
+            return isdu.hex_to_bytes(hexv)
+        except ValueError:
+            return b""
+
+    def read_process_data(self, ip, port) -> bytes:
+        """The port's cyclic input data. Empty bytes when nothing is plugged in."""
+        from iolink.vendors.base import DriverError
+        try:
+            res = self._req(ip, f"/iolinkmaster/port[{port}]/iolinkdevice/pdin/getdata")
+        except DriverError as exc:
+            if exc.status == "iot_503":
+                return b""             # no IO-Link device connected on this port
+            raise
+        hexv = (res.get("data") or {}).get("value") or ""
+        try:
+            return isdu.hex_to_bytes(hexv)
+        except ValueError:
+            return b""
+
+    def write_isdu(self, ip: str, port: int, index: int, subindex: int,
+                   raw: bytes) -> None:
+        self._req(
+            ip, f"/iolinkmaster/port[{port}]/iolinkdevice/iolwriteacyclic/setdata",
+            data={"index": index, "subindex": subindex,
+                  "value": isdu.bytes_to_hex(raw)})
 
     def probe(self, ip: str) -> Optional[int]:
         try:
@@ -51,15 +75,8 @@ class IfmDriver:
             mode = self._req(
                 ip, f"/iolinkmaster/port[{i}]/mode/getdata"
             )["data"]["value"]
-            tag_res = self._req(
-                ip, f"/iolinkmaster/port[{i}]/iolinkdevice/iolreadacyclic/getdata",
-                data={"index": 24, "subindex": 0},
-            )
-            hexv = (tag_res.get("data") or {}).get("value") or ""
-            try:
-                tag = bytes.fromhex(hexv).decode("utf-8") if hexv else ""
-            except ValueError:
-                tag = ""
+            tag = isdu.decode_string(
+                self.read_isdu(ip, i, isdu.APPLICATION_SPECIFIC_TAG))
             try:
                 mode_label = _INT_TO_MODE.get(int(mode), str(mode))
             except (TypeError, ValueError):
@@ -68,13 +85,10 @@ class IfmDriver:
                                   mode=mode_label, name=tag))
         return ports
 
-    def write_port_name(self, ip: str, port: int, name: str) -> None:
-        hexval = binascii.hexlify(name.encode("utf-8")).decode("ascii").upper()
-        self._req(
-            ip,
-            f"/iolinkmaster/port[{port}]/iolinkdevice/iolwriteacyclic/setdata",
-            data={"index": 24, "subindex": 0, "value": hexval},
-        )
+    def write_port_name(self, ip: str, port: int, name: str) -> bool:
+        self.write_isdu(ip, port, isdu.APPLICATION_SPECIFIC_TAG, 0,
+                        isdu.encode_string(name))
+        return True
 
     def write_port_unit(self, ip: str, port: int, unit: str) -> None:
         raise NotImplementedError("ifm unit derives from IODD; not writable")
